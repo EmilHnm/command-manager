@@ -19,13 +19,14 @@
             </span>
           </div>
         </div>
-        <button class="btn btn-ghost btn-icon" title="Đóng (Esc)" @click="handleClose">
+        <button class="btn btn-ghost btn-icon" :disabled="busy" title="Đóng (Esc)" @click="handleClose">
           <X :size="16" />
         </button>
       </div>
 
       <!-- Two-Column Workbench Body -->
       <div class="modal-body">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <!-- Left Column: Design / API Contract Spec -->
         <div class="col-spec">
           <div class="spec-tab-bar">
@@ -242,6 +243,7 @@
             </div>
           </div>
         </div>
+        </fieldset>
       </div>
 
       <!-- Feedback & Action Footer -->
@@ -253,6 +255,7 @@
             v-model="feedbackText"
             type="text"
             class="feedback-input font-mono"
+            :disabled="busy"
             placeholder="Ví dụ: Tách coupon validation thành module riêng; đổi test e2e sang cypress..."
             @keydown.enter="handleRevise"
           />
@@ -281,7 +284,8 @@
               :disabled="busy || !!planError"
               @click="handleApprove"
             >
-              <Check :size="14" />
+              <LoaderCircle v-if="busy" :size="14" class="spin" />
+              <Check v-else :size="14" />
               <span>Duyệt & Triển khai</span>
             </button>
           </div>
@@ -320,6 +324,7 @@ import {
   Check,
   ShieldCheck,
   UserCheck,
+  LoaderCircle,
 } from 'lucide-vue-next';
 import type { AgentCli, CheckProposal, CliInfo, RunDetail, TaskDraft } from '@/types/agents';
 import { AGENT_CLIS, isMultiRepo } from '@/types/agents';

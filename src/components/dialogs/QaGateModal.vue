@@ -11,6 +11,7 @@
       </div>
 
       <div v-if="report" class="modal-body">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <section class="block">
           <span class="label">Tóm tắt</span>
           <p class="summary">{{ report.summary }}</p>
@@ -84,6 +85,7 @@
         </section>
 
         <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div v-else class="modal-body muted">Leader chưa có báo cáo tìm hiểu.</div>
 

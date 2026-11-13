@@ -1,5 +1,10 @@
 <template>
   <div class="agent-studio-view">
+    <!-- Top Shimmer Loading Bar -->
+    <div v-if="isLoading" class="studio-loading-bar" role="progressbar" aria-label="Đang tải dữ liệu">
+      <div class="studio-loading-bar-inner"></div>
+    </div>
+
     <!-- Top Action Header (Toolbar) -->
     <header class="studio-header">
       <div class="header-left">
@@ -7,6 +12,10 @@
           <Bot :size="16" class="header-icon text-primary" />
         </div>
         <h1 class="page-title">Agent Studio</h1>
+        <div v-if="isLoading" class="header-loading-tag font-mono">
+          <LoaderCircle :size="12" class="spin text-primary" />
+          <span>Đang tải…</span>
+        </div>
 
         <!-- Project Context Pill -->
         <div v-if="project" class="project-pill font-mono" :title="projectTooltip">
@@ -29,7 +38,7 @@
 
       <div class="header-right">
         <div class="project-menu-wrap">
-          <button type="button" class="btn btn-secondary btn-sm" @click.stop="projectMenuOpen = !projectMenuOpen">
+          <button type="button" class="btn btn-secondary btn-sm" :disabled="isLoading" @click.stop="projectMenuOpen = !projectMenuOpen">
             <FolderOpen :size="13" />
             <span>Đổi thư mục</span>
           </button>
@@ -54,7 +63,7 @@
           </div>
         </div>
 
-        <button type="button" class="btn btn-secondary btn-sm" @click="openTeamModal">
+        <button type="button" class="btn btn-secondary btn-sm" :disabled="isLoading" @click="openTeamModal">
           <Users :size="13" />
           <span>Đội & CLI</span>
         </button>
@@ -62,7 +71,7 @@
         <button
           type="button"
           class="btn btn-primary btn-sm btn-new-run"
-          :disabled="!project || !project.status.some((repo) => repo.is_repo)"
+          :disabled="isLoading || !project || !project.status.some((repo) => repo.is_repo)"
           @click="openNewRun"
         >
           <Plus :size="14" />
@@ -87,27 +96,30 @@
         v-if="ipcClient.canPickFolder()"
         type="button"
         class="btn btn-primary btn-sm"
-        :disabled="picking"
+        :disabled="isLoading"
         @click="pickProjectFolder"
       >
-        <FolderOpen :size="14" />
-        <span>Chọn thư mục…</span>
+        <LoaderCircle v-if="picking" :size="14" class="spin" />
+        <FolderOpen v-else :size="14" />
+        <span>{{ picking ? 'Đang chọn…' : 'Chọn thư mục…' }}</span>
       </button>
       <div class="empty-open-row">
         <input
           v-model="folderInput"
           class="empty-input font-mono"
           placeholder="/đường/dẫn/tới/repo"
-          @keydown.enter="openProject(folderInput)"
+          :disabled="isLoading"
+          @keydown.enter="!isLoading && openProject(folderInput)"
         />
         <button
           type="button"
           class="btn btn-sm"
           :class="ipcClient.canPickFolder() ? 'btn-secondary' : 'btn-primary'"
-          :disabled="!folderInput.trim()"
+          :disabled="!folderInput.trim() || isLoading"
           @click="openProject(folderInput)"
         >
-          Mở
+          <LoaderCircle v-if="loadingProject" :size="13" class="spin" />
+          <span>{{ loadingProject ? 'Đang mở…' : 'Mở' }}</span>
         </button>
       </div>
       <div v-if="recentProjects.length > 0" class="empty-recent">
@@ -117,6 +129,7 @@
           :key="item.id"
           type="button"
           class="btn btn-secondary btn-xs font-mono"
+          :disabled="isLoading"
           @click="openProject(item.path)"
         >
           {{ shortPath(item.path) }}
@@ -134,15 +147,19 @@
         </div>
 
         <div class="runs-list custom-scrollbar">
-          <div v-if="runs.length === 0" class="runs-empty text-muted">
+          <div v-if="loadingRuns && runs.length === 0" class="runs-loading text-muted">
+            <LoaderCircle :size="16" class="spin text-primary" />
+            <span>Đang tải danh sách…</span>
+          </div>
+          <div v-else-if="runs.length === 0" class="runs-empty text-muted">
             Chưa có lượt chạy. Bấm <strong>Lượt mới</strong> để giao việc cho đội agent.
           </div>
           <div
             v-for="run in runs"
             :key="run.id"
             class="run-item"
-            :class="{ active: selectedRunId === run.id }"
-            @click="selectRun(run.id)"
+            :class="{ active: selectedRunId === run.id, disabled: isLoading }"
+            @click="!isLoading && selectRun(run.id)"
           >
             <div class="run-item-top">
               <span class="run-name">
@@ -168,7 +185,18 @@
 
       <!-- Center / Right: Active Run Dashboard -->
       <main class="run-dashboard custom-scrollbar">
-        <div v-if="!detail" class="studio-empty small">
+        <!-- Floating indicator when updating detail in background -->
+        <div v-if="(loadingDetail || acting) && detail" class="dashboard-loading-pill font-mono">
+          <LoaderCircle :size="13" class="spin text-primary" />
+          <span>{{ acting ? 'Đang thực hiện…' : 'Đang cập nhật…' }}</span>
+        </div>
+
+        <div v-if="loadingDetail && !detail" class="studio-empty small">
+          <LoaderCircle :size="28" class="spin text-primary" />
+          <p>Đang tải chi tiết lượt chạy…</p>
+        </div>
+
+        <div v-else-if="!detail" class="studio-empty small">
           <GitFork :size="28" class="text-primary" />
           <p>{{ runs.length > 0 ? 'Chọn một lượt chạy bên trái.' : 'Dự án chưa có lượt chạy nào.' }}</p>
         </div>
@@ -186,6 +214,7 @@
                   type="button"
                   class="btn-edit-run"
                   title="Sửa tiêu đề & mô tả"
+                  :disabled="isLoading"
                   @click="openEditRunModal"
                 >
                   <Pencil :size="12" />
@@ -201,6 +230,7 @@
               </div>
 
               <div class="hero-actions">
+                <fieldset class="modal-fieldset" :disabled="isLoading">
                 <template v-if="detail.driving">
                   <button type="button" class="btn btn-secondary btn-sm" @click="act(() => ipcClient.agentsRunPause(detail!.run.id))">
                     <Pause :size="13" />
@@ -331,6 +361,7 @@
                   <Trash2 :size="13" />
                   <span>Xóa</span>
                 </button>
+                </fieldset>
               </div>
             </div>
 
@@ -346,6 +377,7 @@
                     type="button"
                     class="btn-edit-desc"
                     title="Sửa tiêu đề & mô tả"
+                    :disabled="isLoading"
                     @click="openEditRunModal"
                   >
                     <Pencil :size="11" />
@@ -376,8 +408,9 @@
                   :is="step.gate ? 'button' : 'div'"
                   :type="step.gate ? 'button' : undefined"
                   class="step-item"
-                  :class="[stepState(step.stage), { gate: step.gate, clickable: step.gate && stepState(step.stage) === 'active' }]"
-                  @click="step.gate && stepState(step.stage) === 'active' ? openGate(step.stage) : undefined"
+                  :class="[stepState(step.stage), { gate: step.gate, clickable: !isLoading && step.gate && stepState(step.stage) === 'active', disabled: isLoading }]"
+                  :disabled="step.gate && isLoading"
+                  @click="!isLoading && step.gate && stepState(step.stage) === 'active' ? openGate(step.stage) : undefined"
                 >
                   <span v-if="step.gate" class="gate-icon-mini">⛩</span>
                   <Check v-else-if="stepState(step.stage) === 'pass'" :size="12" />
@@ -415,7 +448,7 @@
                 v-if="detail.run.stage === 'done' && !detail.driving && unpushed !== 0"
                 type="button"
                 class="btn btn-primary btn-xs"
-                :disabled="pushing || verifying"
+                :disabled="pushing || verifying || isLoading"
                 title="Push các commit mới của lượt chạy lên nhánh PR (fast-forward, hook pre-push vẫn chạy, không tạo PR mới)"
                 @click="pushToPrs()"
               >
@@ -432,7 +465,7 @@
                 v-if="detail.run.stage === 'done' && !detail.driving && unpushed !== 0"
                 type="button"
                 class="btn btn-ghost btn-xs"
-                :disabled="pushing || verifying"
+                :disabled="pushing || verifying || isLoading"
                 title="Push mà không chạy hook pre-push (--no-verify): khi hook lỗi vì môi trường máy này, ví dụ test không chạy được trên Windows"
                 @click="pushToPrs(true)"
               >
@@ -442,7 +475,7 @@
                 v-if="(detail.run.stage === 'done' || detail.run.stage === 'merge_gate') && !detail.driving"
                 type="button"
                 class="btn btn-secondary btn-xs"
-                :disabled="pushing || verifying"
+                :disabled="pushing || verifying || isLoading"
                 title="Giao cho một agent rebase, gỡ xung đột, sửa lỗi kiểm tra và push lên PR"
                 @click="showAiPush = true"
               >
@@ -453,7 +486,7 @@
                 v-if="detail.run.stage === 'done' && !detail.driving"
                 type="button"
                 class="btn btn-secondary btn-xs"
-                :disabled="verifying"
+                :disabled="verifying || isLoading"
                 title="Leader review cả PR, kiểm tra PR có đúng của lượt chạy, đọc comment review chưa xử lý; còn comment thì tự làm tiếp"
                 @click="verifyPrs"
               >
@@ -518,7 +551,7 @@
                   v-if="failedTasks.length > 0"
                   type="button"
                   class="btn btn-danger-ghost btn-xs"
-                  :disabled="!canEditTasks"
+                  :disabled="!canEditTasks || isLoading"
                   :title="canEditTasks ? 'Giao các task lỗi cho một agent khác rồi chạy tiếp' : editHint"
                   @click="showBulkReassign = true"
                 >
@@ -550,8 +583,8 @@
                     v-for="task in detail.tasks"
                     :key="task.id"
                     class="task-row"
-                    :class="{ selected: selectedTaskId === task.id }"
-                    @click="selectTask(task.id)"
+                    :class="{ selected: selectedTaskId === task.id, disabled: isLoading }"
+                    @click="!isLoading && selectTask(task.id)"
                   >
                     <td class="col-task font-bold" :title="task.title">
                       <span class="task-key-tag">{{ task.kind === 'human' ? '👤 ' : '' }}{{ task.key }}</span>
@@ -604,32 +637,34 @@
               </div>
 
               <div class="inspector-toolbar">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-xs"
-                  :disabled="!latestTaskLog(selectedTask.id)"
-                  :title="
-                    selectedTask.status === 'review'
-                      ? 'Terminal của reviewer'
-                      : 'Terminal của bước mới nhất (worker, chuẩn bị hoặc kiểm tra)'
-                  "
-                  @click="openTaskLog(selectedTask.id)"
-                >
-                  <Terminal :size="12" />
-                  <span>{{ selectedTask.status === 'checking' ? 'Xem kiểm tra' : selectedTask.status === 'review' ? 'Xem reviewer' : 'Xem log trực tiếp' }}</span>
-                </button>
-                <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.branch" @click="showTaskDiff">
-                  <FileCode :size="12" />
-                  <span>Xem diff</span>
-                </button>
-                <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.worktree" @click="openWorktreeFiles">
-                  <Folder :size="12" />
-                  <span>Mở trong Files</span>
-                </button>
-                <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.worktree" @click="openWorktreeTerminal">
-                  <Code2 :size="12" />
-                  <span>Terminal tại worktree</span>
-                </button>
+                <fieldset class="modal-fieldset" :disabled="isLoading">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    :disabled="!latestTaskLog(selectedTask.id)"
+                    :title="
+                      selectedTask.status === 'review'
+                        ? 'Terminal của reviewer'
+                        : 'Terminal của bước mới nhất (worker, chuẩn bị hoặc kiểm tra)'
+                    "
+                    @click="openTaskLog(selectedTask.id)"
+                  >
+                    <Terminal :size="12" />
+                    <span>{{ selectedTask.status === 'checking' ? 'Xem kiểm tra' : selectedTask.status === 'review' ? 'Xem reviewer' : 'Xem log trực tiếp' }}</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.branch" @click="showTaskDiff">
+                    <FileCode :size="12" />
+                    <span>Xem diff</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.worktree" @click="openWorktreeFiles">
+                    <Folder :size="12" />
+                    <span>Mở trong Files</span>
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-xs" :disabled="!selectedTask.worktree" @click="openWorktreeTerminal">
+                    <Code2 :size="12" />
+                    <span>Terminal tại worktree</span>
+                  </button>
+                </fieldset>
               </div>
             </div>
 
@@ -667,9 +702,9 @@
             </div>
 
             <!-- Automated Verification Guard Strip -->
-            <div v-if="(selectedTask.checks && selectedTask.checks.length) || selectedTask.out_of_scope.length" class="guard-strip font-mono">
+            <div v-if="selectedTask.checks && selectedTask.checks.length" class="guard-strip font-mono">
               <div
-                v-for="check in selectedTask.checks || []"
+                v-for="check in selectedTask.checks"
                 :key="check.command"
                 class="guard-item"
                 :class="check.ok ? 'pass' : 'fail'"
@@ -677,11 +712,25 @@
               >
                 <CheckCircle2 v-if="check.ok" :size="13" />
                 <AlertCircle v-else :size="13" />
-                <span>{{ check.command }} ({{ (check.duration_ms / 1000).toFixed(1) }}s) {{ check.ok ? '✓' : '✗' }}</span>
+                <span class="guard-cmd" :title="check.command">{{ check.command }} ({{ (check.duration_ms / 1000).toFixed(1) }}s) {{ check.ok ? '✓' : '✗' }}</span>
               </div>
-              <div v-if="selectedTask.out_of_scope.length" class="guard-item warning">
-                <AlertCircle :size="13" />
-                <span>Phạm vi: ⚠ Sửa ngoài scope: {{ selectedTask.out_of_scope.join(', ') }}</span>
+            </div>
+
+            <!-- Out of scope files warning box -->
+            <div v-if="selectedTask.out_of_scope && selectedTask.out_of_scope.length" class="scope-warning-box font-mono">
+              <div class="scope-warning-header">
+                <AlertCircle :size="14" class="scope-warning-icon" />
+                <strong class="scope-warning-title">Phạm vi: ⚠ Sửa ngoài scope ({{ selectedTask.out_of_scope.length }} tệp)</strong>
+              </div>
+              <div class="scope-warning-files custom-scrollbar">
+                <span
+                  v-for="file in selectedTask.out_of_scope"
+                  :key="file"
+                  class="scope-file-tag"
+                  :title="file"
+                >
+                  {{ file }}
+                </span>
               </div>
             </div>
 
@@ -716,86 +765,88 @@
 
             <!-- Workflow Controls -->
             <div class="inspector-footer">
-              <div class="footer-left">
-                <button
-                  v-if="selectedTask.kind !== 'human'"
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  :disabled="!canReassign"
-                  :title="canEditTasks ? 'Giao lại task này cho một agent khác' : editHint"
-                  @click="showReassignModal = true"
-                >
-                  <Users :size="13" />
-                  <span>Giao lại cho agent khác</span>
-                  <ChevronDown :size="12" />
-                </button>
+              <fieldset class="modal-fieldset" :disabled="isLoading">
+                <div class="footer-left">
+                  <button
+                    v-if="selectedTask.kind !== 'human'"
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="!canReassign"
+                    :title="canEditTasks ? 'Giao lại task này cho một agent khác' : editHint"
+                    @click="showReassignModal = true"
+                  >
+                    <Users :size="13" />
+                    <span>Giao lại cho agent khác</span>
+                    <ChevronDown :size="12" />
+                  </button>
+
+                  <button
+                    v-if="selectedTask.kind !== 'human'"
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="!canEditTasks || !selectedTask.worktree"
+                    :title="canEditTasks ? 'Merge task như hiện tại, không chờ leader duyệt' : editHint"
+                    @click="approveTask"
+                  >
+                    <span>Bỏ qua review</span>
+                  </button>
+
+                  <button
+                    v-if="selectedTask.kind !== 'human'"
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="!canEditTasks || !selectedTask.worktree || ['merged', 'skipped'].includes(selectedTask.status)"
+                    :title="
+                      canEditTasks
+                        ? 'Leader review lại code hiện tại của task (gồm phần bạn sửa tay), sau khi chạy lại lệnh kiểm tra'
+                        : editHint
+                    "
+                    @click="rereviewTask"
+                  >
+                    <SearchCode :size="12" />
+                    <span>Review lại</span>
+                  </button>
+
+                  <button
+                    v-if="['failed', 'conflict', 'needs_human'].includes(selectedTask.status) || isInterrupted(selectedTask)"
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    :disabled="!canEditTasks"
+                    :title="
+                      !canEditTasks
+                        ? editHint
+                        : isInterrupted(selectedTask)
+                          ? 'Bước đang làm bị ngắt (tạm dừng hoặc ứng dụng đóng); giao lại cho agent, nối tiếp phiên bị ngắt nếu còn'
+                          : undefined
+                    "
+                    @click="act(() => ipcClient.agentsTaskRetry(selectedTask!.id))"
+                  >
+                    <RotateCcw :size="12" />
+                    <span>Thử lại</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm text-warning"
+                    :disabled="!canEditTasks || selectedTask.status === 'merged' || selectedTask.status === 'skipped'"
+                    :title="canEditTasks ? 'Bỏ qua task; các task phụ thuộc vẫn được chạy' : editHint"
+                    @click="skipTask"
+                  >
+                    <span>Bỏ qua task</span>
+                  </button>
+                </div>
 
                 <button
-                  v-if="selectedTask.kind !== 'human'"
                   type="button"
-                  class="btn btn-secondary btn-sm"
+                  class="btn btn-primary btn-sm btn-retry-agent"
                   :disabled="!canEditTasks || !selectedTask.worktree"
-                  :title="canEditTasks ? 'Merge task như hiện tại, không chờ leader duyệt' : editHint"
-                  @click="approveTask"
+                  :title="canEditTasks ? undefined : editHint"
+                  @click="showFeedbackModal = true"
                 >
-                  <span>Bỏ qua review</span>
+                  <Zap :size="13" />
+                  <span>Yêu cầu agent sửa lại ngay</span>
                 </button>
-
-                <button
-                  v-if="selectedTask.kind !== 'human'"
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  :disabled="!canEditTasks || !selectedTask.worktree || ['merged', 'skipped'].includes(selectedTask.status)"
-                  :title="
-                    canEditTasks
-                      ? 'Leader review lại code hiện tại của task (gồm phần bạn sửa tay), sau khi chạy lại lệnh kiểm tra'
-                      : editHint
-                  "
-                  @click="rereviewTask"
-                >
-                  <SearchCode :size="12" />
-                  <span>Review lại</span>
-                </button>
-
-                <button
-                  v-if="['failed', 'conflict', 'needs_human'].includes(selectedTask.status) || isInterrupted(selectedTask)"
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  :disabled="!canEditTasks"
-                  :title="
-                    !canEditTasks
-                      ? editHint
-                      : isInterrupted(selectedTask)
-                        ? 'Bước đang làm bị ngắt (tạm dừng hoặc ứng dụng đóng); giao lại cho agent, nối tiếp phiên bị ngắt nếu còn'
-                        : undefined
-                  "
-                  @click="act(() => ipcClient.agentsTaskRetry(selectedTask!.id))"
-                >
-                  <RotateCcw :size="12" />
-                  <span>Thử lại</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm text-warning"
-                  :disabled="!canEditTasks || selectedTask.status === 'merged' || selectedTask.status === 'skipped'"
-                  :title="canEditTasks ? 'Bỏ qua task; các task phụ thuộc vẫn được chạy' : editHint"
-                  @click="skipTask"
-                >
-                  <span>Bỏ qua task</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                class="btn btn-primary btn-sm btn-retry-agent"
-                :disabled="!canEditTasks || !selectedTask.worktree"
-                :title="canEditTasks ? undefined : editHint"
-                @click="showFeedbackModal = true"
-              >
-                <Zap :size="13" />
-                <span>Yêu cầu agent sửa lại ngay</span>
-              </button>
+              </fieldset>
             </div>
           </div>
 
@@ -1169,6 +1220,7 @@ import {
   Plus,
   GitCommitVertical,
   GitFork,
+  LoaderCircle,
   Pause,
   Play,
   Square,
@@ -1307,6 +1359,26 @@ const now = ref(Math.floor(Date.now() / 1000));
 const notice = ref<{ kind: 'error' | 'info'; text: string } | null>(null);
 const isDescExpanded = ref(false);
 
+const loadingProject = ref(false);
+const loadingRuns = ref(false);
+const loadingDetail = ref(false);
+const acting = ref(false);
+const verifying = ref(false);
+const pushing = ref(false);
+const picking = ref(false);
+
+const isLoading = computed(() => {
+  return (
+    loadingProject.value ||
+    loadingRuns.value ||
+    loadingDetail.value ||
+    acting.value ||
+    pushing.value ||
+    verifying.value ||
+    picking.value
+  );
+});
+
 const showNewRunModal = ref(false);
 const showPlanGateModal = ref(false);
 const showQaGate = ref(false);
@@ -1369,11 +1441,14 @@ const notify = (text: string, kind: 'error' | 'info' = 'error') => {
 
 /** Runs an action, showing its error; the change events reload the view. */
 const act = async (action: () => Promise<unknown>) => {
+  acting.value = true;
   try {
     await action();
     await reload();
   } catch (error) {
     notify(errorText(error));
+  } finally {
+    acting.value = false;
   }
 };
 
@@ -1662,13 +1737,20 @@ const loadRuns = async () => {
     runs.value = [];
     return;
   }
-  runs.value = await ipcClient.agentsRunList(project.value.id);
-  if (selectedRunId.value && !runs.value.some((run) => run.id === selectedRunId.value)) {
-    selectedRunId.value = null;
-    detail.value = null;
-  }
-  if (!selectedRunId.value && runs.value.length > 0) {
-    selectedRunId.value = runs.value[0].id;
+  loadingRuns.value = true;
+  try {
+    runs.value = await ipcClient.agentsRunList(project.value.id);
+    if (selectedRunId.value && !runs.value.some((run) => run.id === selectedRunId.value)) {
+      selectedRunId.value = null;
+      detail.value = null;
+    }
+    if (!selectedRunId.value && runs.value.length > 0) {
+      selectedRunId.value = runs.value[0].id;
+    }
+  } catch (error) {
+    console.error('[AgentStudio] loadRuns failed:', error);
+  } finally {
+    loadingRuns.value = false;
   }
 };
 
@@ -1677,13 +1759,21 @@ const loadDetail = async () => {
     detail.value = null;
     return;
   }
-  const next = await ipcClient.agentsRunGet(selectedRunId.value);
-  detail.value = next;
-  const tasks = next.tasks;
-  if (!tasks.some((t) => t.id === selectedTaskId.value)) {
-    // Follow the work: the task being worked on, else the first one.
-    const active = tasks.find((t) => ['running', 'checking', 'review', 'fixing'].includes(t.status));
-    selectedTaskId.value = (active ?? tasks[0])?.id ?? null;
+  loadingDetail.value = true;
+  try {
+    const next = await ipcClient.agentsRunGet(selectedRunId.value);
+    detail.value = next;
+    const tasks = next.tasks;
+    if (!tasks.some((t) => t.id === selectedTaskId.value)) {
+      // Follow the work: the task being worked on, else the first one.
+      const active = tasks.find((t) => ['running', 'checking', 'review', 'fixing'].includes(t.status));
+      selectedTaskId.value = (active ?? tasks[0])?.id ?? null;
+    }
+  } catch (error) {
+    console.error('[AgentStudio] loadDetail failed:', error);
+    throw error;
+  } finally {
+    loadingDetail.value = false;
   }
 };
 
@@ -1715,6 +1805,7 @@ const openProject = async (path: string) => {
   projectMenuOpen.value = false;
   const trimmed = path.trim();
   if (!trimmed) return;
+  loadingProject.value = true;
   try {
     project.value = await ipcClient.agentsProjectOpen(trimmed);
     try {
@@ -1728,6 +1819,8 @@ const openProject = async (path: string) => {
     await reload();
   } catch (error) {
     notify(errorText(error));
+  } finally {
+    loadingProject.value = false;
   }
 };
 
@@ -1736,7 +1829,6 @@ const askFolder = () => {
   folderPromptVisible.value = true;
 };
 
-const picking = ref(false);
 /** Native folder picker; typing the path stays as the fallback. */
 const pickProjectFolder = async () => {
   projectMenuOpen.value = false;
@@ -1744,7 +1836,7 @@ const pickProjectFolder = async () => {
     askFolder();
     return;
   }
-  if (picking.value) return;
+  if (picking.value || isLoading.value) return;
   picking.value = true;
   try {
     const picked = await ipcClient.pickFolder();
@@ -1758,6 +1850,7 @@ const pickProjectFolder = async () => {
 };
 
 const selectRun = (id: string) => {
+  if (selectedRunId.value === id && !loadingDetail.value) return;
   selectedRunId.value = id;
   selectedTaskId.value = null;
   isDescExpanded.value = false;
@@ -2056,8 +2149,6 @@ const showOpenPr = ref(false);
 const showAttachPr = ref(false);
 const showSquash = ref(false);
 const showAiPush = ref(false);
-const verifying = ref(false);
-const pushing = ref(false);
 const pending = ref<PendingPush[]>([]);
 
 /** Commits a finished run has not pushed: a number, 0, or null (unknown). */
@@ -2310,6 +2401,7 @@ onUnmounted(() => {
 
 <style scoped>
 .agent-studio-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -3138,7 +3230,7 @@ onUnmounted(() => {
 
 .guard-strip {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: 8px;
 }
 
@@ -3149,6 +3241,15 @@ onUnmounted(() => {
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 11px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.guard-cmd {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
 }
 
 .guard-item.pass {
@@ -3157,10 +3258,97 @@ onUnmounted(() => {
   color: #34d399;
 }
 
+.guard-item.fail {
+  background-color: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+
 .guard-item.warning {
   background-color: rgba(245, 158, 11, 0.08);
   border: 1px solid rgba(245, 158, 11, 0.2);
   color: #fbbf24;
+}
+
+/* Scope warning box */
+.scope-warning-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background-color: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.scope-warning-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fbbf24;
+  font-size: 11px;
+}
+
+.scope-warning-icon {
+  flex-shrink: 0;
+  color: #fbbf24;
+}
+
+.scope-warning-title {
+  color: #fbbf24;
+}
+
+.scope-warning-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+
+.scope-file-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 3px;
+  color: #fde68a;
+  font-size: 11px;
+  word-break: break-all;
+  user-select: text;
+  cursor: text;
+}
+
+/* Selectable text in Agent Studio */
+.hero-desc-text,
+.task-description,
+.review-alert-box,
+.alert-content,
+.alert-file,
+.handoff-box,
+.handoff-text,
+.run-note,
+.scope-warning-box,
+.scope-file-tag,
+.verify-box,
+.verify-head,
+.verify-detail,
+.verify-comment,
+.verify-review,
+.diff-preview,
+.diff-code,
+.line {
+  user-select: text !important;
+}
+
+.hero-desc-text,
+.task-description,
+.handoff-text,
+.alert-content,
+.scope-file-tag {
+  cursor: text;
 }
 
 /* Diff Snippet */
@@ -3728,5 +3916,91 @@ onUnmounted(() => {
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* Loading effects & disabled states */
+.studio-loading-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: rgba(116, 71, 145, 0.2);
+  overflow: hidden;
+  z-index: 100;
+}
+
+.studio-loading-bar-inner {
+  width: 40%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--color-primary, #744791), transparent);
+  animation: loadingShimmer 1.4s infinite ease-in-out;
+}
+
+@keyframes loadingShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.header-loading-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--color-primary, #9d6ec9);
+  background: rgba(116, 71, 145, 0.12);
+  border: 1px solid rgba(116, 71, 145, 0.25);
+  border-radius: 12px;
+  padding: 2px 8px;
+}
+
+.runs-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 12px;
+  font-size: 12px;
+}
+
+.run-item.disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.dashboard-loading-pill {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-primary, #f1f5f9);
+  background: rgba(26, 30, 43, 0.92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--border-subtle, #242a3e);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  animation: fadeIn 0.2s ease-out;
+}
+
+.task-row.disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.step-item.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 </style>

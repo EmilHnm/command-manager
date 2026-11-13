@@ -5,41 +5,45 @@
         <MessageSquarePlus :size="16" />
         <span class="modal-title">Làm tiếp lượt chạy</span>
         <span class="modal-subtitle">{{ subtitle }}</span>
-        <button type="button" class="btn-close" title="Đóng" @click="emit('close')">
+        <button type="button" class="btn-close" title="Đóng" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </div>
       <div class="modal-body">
-        <p class="hint">
-          Leader lập kế hoạch tiếp trong phiên cũ (vẫn nhớ thiết kế, contract và các task đã làm), rồi đội làm qua
-          Cổng 1 → triển khai → Cổng 2 như trước.
-          <template v-if="merged">Nhánh tích hợp bắt đầu lại từ nhánh gốc hiện tại.</template>
-          <template v-else>Làm tiếp trên nhánh đã giữ.</template>
-          Dán link PR để app tải lại comment review mới nhất.
-        </p>
-        <textarea
-          ref="input"
-          v-model="text"
-          class="request-input font-mono"
-          rows="10"
-          placeholder="Ví dụ: https://github.com/org/repo/pull/123&#10;Reviewer: tách validate ra hook riêng, thêm test cho mã lỗi 429…"
-          @keydown.ctrl.enter="submit"
-          @keydown.meta.enter="submit"
-        ></textarea>
-        <label v-if="pullRequests.length" class="push-option">
-          <input v-model="pushPr" type="checkbox" />
-          <span>
-            Xong thì tự push lên PR hiện tại
-            <span class="font-mono">({{ pullRequests.map((pr) => pr.url.replace(/^https:\/\/github\.com\//, '')).join(', ') }})</span>
-            khi mọi task đã merge và kiểm tra tích hợp qua; không dừng ở Cổng 2. Bỏ chọn để duyệt ở Cổng 2 trước khi push.
-          </span>
-        </label>
-        <div v-if="error" class="error">{{ error }}</div>
+        <fieldset class="modal-fieldset" :disabled="busy">
+          <p class="hint">
+            Leader lập kế hoạch tiếp trong phiên cũ (vẫn nhớ thiết kế, contract và các task đã làm), rồi đội làm qua
+            Cổng 1 → triển khai → Cổng 2 như trước.
+            <template v-if="merged">Nhánh tích hợp bắt đầu lại từ nhánh gốc hiện tại.</template>
+            <template v-else>Làm tiếp trên nhánh đã giữ.</template>
+            Dán link PR để app tải lại comment review mới nhất.
+          </p>
+          <textarea
+            ref="input"
+            v-model="text"
+            class="request-input font-mono"
+            rows="10"
+            placeholder="Ví dụ: https://github.com/org/repo/pull/123&#10;Reviewer: tách validate ra hook riêng, thêm test cho mã lỗi 429…"
+            @keydown.ctrl.enter="submit"
+            @keydown.meta.enter="submit"
+          ></textarea>
+          <label v-if="pullRequests.length" class="push-option">
+            <input v-model="pushPr" type="checkbox" />
+            <span>
+              Xong thì tự push lên PR hiện tại
+              <span class="font-mono">({{ pullRequests.map((pr) => pr.url.replace(/^https:\/\/github\.com\//, '')).join(', ') }})</span>
+              khi mọi task đã merge và kiểm tra tích hợp qua; không dừng ở Cổng 2. Bỏ chọn để duyệt ở Cổng 2 trước khi push.
+            </span>
+          </label>
+          <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy || !text.trim()" @click="submit">
-          <Play :size="13" /> {{ busy ? 'Đang gửi…' : 'Làm tiếp (Ctrl+Enter)' }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <Play v-else :size="13" />
+          <span>{{ busy ? 'Đang gửi…' : 'Làm tiếp (Ctrl+Enter)' }}</span>
         </button>
       </div>
     </div>
@@ -48,7 +52,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { MessageSquarePlus, Play, X } from 'lucide-vue-next';
+import { LoaderCircle, MessageSquarePlus, Play, X } from 'lucide-vue-next';
 import type { PullRequest } from '@/types/agents';
 
 const props = defineProps<{

@@ -42,13 +42,14 @@
             </span>
           </div>
         </div>
-        <button class="btn btn-ghost btn-icon close-btn" title="Đóng (Esc)" @click="handleClose">
+        <button class="btn btn-ghost btn-icon close-btn" :disabled="busy" title="Đóng (Esc)" @click="handleClose">
           <X :size="16" />
         </button>
       </div>
 
       <!-- Body -->
       <div class="modal-body custom-scrollbar">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <div v-if="error" class="safety-note merge-error">
           <XCircle :size="14" />
           <span>{{ error }}</span>
@@ -168,6 +169,7 @@
             Worktree của các task được dọn sau khi merge.
           </span>
         </div>
+        </fieldset>
       </div>
 
       <!-- Footer Actions -->
@@ -272,7 +274,8 @@
             :disabled="busy"
             @click="handleMerge"
           >
-            <Check :size="15" />
+            <LoaderCircle v-if="busy" :size="15" class="spin" />
+            <Check v-else :size="15" />
             <span>{{ multi ? `Merge vào nhánh gốc của ${detail.run.repos.length} repo (local)` : `Merge vào ${detail.run.base_branch} (local)` }}</span>
           </button>
         </div>
@@ -311,6 +314,7 @@ import {
   ChevronDown,
   ChevronUp,
   Link,
+  LoaderCircle,
 } from 'lucide-vue-next';
 import type { AgentTask, DiffStat, RunDetail } from '@/types/agents';
 import { TASK_STATUS_LABELS, isMultiRepo } from '@/types/agents';

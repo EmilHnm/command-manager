@@ -5,11 +5,12 @@
         <Cpu :size="16" />
         <span class="modal-title">Thiết lập lượt chạy</span>
         <span class="modal-subtitle">{{ run.title }}</span>
-        <button type="button" class="btn-close" title="Đóng" @click="emit('close')">
+        <button type="button" class="btn-close" title="Đóng" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </div>
       <div class="modal-body">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <p class="hint">
           Áp dụng từ bước tiếp theo; agent đang chạy giữ thiết lập lúc nó bắt đầu. Giới hạn được nhớ làm mặc định cho
           lượt chạy sau của dự án.
@@ -94,11 +95,14 @@
           <option v-for="item in modelsOf(cli)" :key="item.id" :value="item.id">{{ item.label }}</option>
         </datalist>
         <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="save">
-          <Save :size="13" /> {{ busy ? 'Đang lưu…' : 'Lưu' }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <Save v-else :size="13" />
+          <span>{{ busy ? 'Đang lưu…' : 'Lưu' }}</span>
         </button>
       </div>
     </div>
@@ -107,7 +111,7 @@
 
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue';
-import { Cpu, Save, X } from 'lucide-vue-next';
+import { Cpu, LoaderCircle, Save, X } from 'lucide-vue-next';
 import { useAgentModels } from '@/composables/useAgentModels';
 import type { AgentCli, AgentRun, CliInfo, RoleCli, RunLimits } from '@/types/agents';
 import {

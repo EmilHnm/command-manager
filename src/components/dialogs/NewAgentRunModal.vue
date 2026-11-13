@@ -18,13 +18,14 @@
             <span class="modal-subtitle">Khởi tạo phiên điều phối đa agent phân cấp (SCR-09 • MOD-21)</span>
           </div>
         </div>
-        <button class="btn btn-ghost btn-icon" title="Đóng (Esc)" @click="handleClose">
+        <button class="btn btn-ghost btn-icon" :disabled="saving" title="Đóng (Esc)" @click="handleClose">
           <X :size="16" />
         </button>
       </div>
 
       <!-- Body -->
       <div class="modal-body custom-scrollbar">
+        <fieldset class="modal-fieldset" :disabled="saving">
         <div v-if="error" class="warning-banner error-banner" role="alert">
           <AlertTriangle :size="15" class="warning-icon" />
           <div class="warning-text">{{ error }}</div>
@@ -265,11 +266,12 @@
             Mỗi worker chạy trong một git worktree riêng biệt. Không có lệnh push hoặc can thiệp nhánh gốc nào được thực thi trước khi bạn bấm Duyệt ở Cổng 2.
           </div>
         </div>
+        </fieldset>
       </div>
 
       <!-- Footer -->
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" @click="handleClose">
+        <button type="button" class="btn btn-secondary" :disabled="saving" @click="handleClose">
           Hủy
         </button>
         <button
