@@ -539,7 +539,11 @@ onMounted(async () => {
     disableStdin: props.shellKind === 'agent',
     cursorStyle: 'block',
     cursorInactiveStyle: 'block',
-    convertEol: true,
+    // A PTY already turns `\n` into CRLF (onlcr) for programs that want it.
+    // TUIs such as agy switch that off and move the cursor down with a bare
+    // LF, keeping the column; turning it into CRLF here sent every redraw to
+    // column 0 and scrambled the line being typed. Agent logs send CRLF.
+    convertEol: false,
     theme: {
       background: '#0b0d13',
       foreground: '#f1f5f9',

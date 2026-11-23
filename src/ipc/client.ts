@@ -626,7 +626,7 @@ async function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Promi
 
     case 'pty_reattach': {
       const commandId = args?.commandId as number;
-      return (mockLogBuffers.get(commandId) || `[Reattached buffer for command #${commandId}]\n`) as unknown as T;
+      return (mockLogBuffers.get(commandId) || `[Reattached buffer for command #${commandId}]\r\n`) as unknown as T;
     }
 
     case 'pty_resize':
