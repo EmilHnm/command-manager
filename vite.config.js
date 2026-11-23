@@ -22,7 +22,11 @@ export default defineConfig({
         watch: { ignored: ['**/src-tauri/**'] },
     },
     build: {
-        target: ['es2021', 'chrome100', 'safari13'],
+        // Not safari13: lowering xterm's `let r; f(r ||= {})` for it, esbuild
+        // drops the `let` and the assignment throws in strict mode. That throw
+        // happens inside xterm's DECRQM handler (`CSI ? 2026 $ p`, sent by agy
+        // and other TUIs) and leaves the terminal's write queue stuck for good.
+        target: ['es2021', 'chrome100', 'safari14'],
         minify: tauriDebug ? false : 'esbuild',
         sourcemap: tauriDebug,
     },
