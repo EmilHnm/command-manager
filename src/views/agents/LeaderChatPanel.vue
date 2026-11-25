@@ -167,6 +167,7 @@ async function send() {
   font-size: 11px;
   line-height: 1.5;
   color: var(--text-muted, #64748b);
+  user-select: text;
 }
 
 .lc-msg {
@@ -174,6 +175,7 @@ async function send() {
   flex-direction: column;
   gap: 3px;
   max-width: 92%;
+  user-select: text;
 }
 
 .lc-who {
@@ -181,6 +183,7 @@ async function send() {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted, #64748b);
+  user-select: none;
 }
 
 .lc-text {
@@ -191,6 +194,8 @@ async function send() {
   overflow-wrap: anywhere;
   border-radius: 6px;
   background-color: var(--bg-app-base, #0f1117);
+  user-select: text;
+  cursor: text;
 }
 
 .m-user {

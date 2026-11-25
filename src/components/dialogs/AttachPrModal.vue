@@ -9,46 +9,50 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="hint">
-          Lượt chạy ghi nhận PR này: lần "Làm tiếp" sau sẽ lấy bản mới nhất của nhánh PR từ <code>origin</code>, tải comment
-          review của nó, và "Push &amp; tạo PR" ở Cổng 2 cập nhật đúng PR này.
-          <template v-if="atGate">Lượt chạy kết thúc ở trạng thái "Giữ nhánh".</template>
-        </p>
-        <label v-if="repos.length > 1" class="block">
-          <span class="label">Repo</span>
-          <select v-model="repo" class="field">
-            <option v-for="item in repos" :key="item" :value="item">{{ item }}</option>
-          </select>
-        </label>
-        <label class="block">
-          <span class="label">Link PR</span>
-          <input
-            ref="urlInput"
-            v-model="url"
-            class="field font-mono"
-            placeholder="https://github.com/org/repo/pull/123"
-            @keydown.enter="submit"
-          />
-        </label>
-        <details class="advanced">
-          <summary>Nhánh (để trống: đọc từ GitHub bằng gh)</summary>
-          <div class="pair">
-            <label class="block">
-              <span class="label">Nhánh của PR</span>
-              <input v-model="branch" class="field font-mono" placeholder="feat/..." />
-            </label>
-            <label class="block">
-              <span class="label">PR vào nhánh</span>
-              <input v-model="base" class="field font-mono" placeholder="develop" />
-            </label>
-          </div>
-        </details>
-        <div v-if="error" class="error">{{ error }}</div>
+        <fieldset class="modal-fieldset" :disabled="busy">
+          <p class="hint">
+            Lượt chạy ghi nhận PR này: lần "Làm tiếp" sau sẽ lấy bản mới nhất của nhánh PR từ <code>origin</code>, tải comment
+            review của nó, và "Push &amp; tạo PR" ở Cổng 2 cập nhật đúng PR này.
+            <template v-if="atGate">Lượt chạy kết thúc ở trạng thái "Giữ nhánh".</template>
+          </p>
+          <label v-if="repos.length > 1" class="block">
+            <span class="label">Repo</span>
+            <select v-model="repo" class="field">
+              <option v-for="item in repos" :key="item" :value="item">{{ item }}</option>
+            </select>
+          </label>
+          <label class="block">
+            <span class="label">Link PR</span>
+            <input
+              ref="urlInput"
+              v-model="url"
+              class="field font-mono"
+              placeholder="https://github.com/org/repo/pull/123"
+              @keydown.enter="submit"
+            />
+          </label>
+          <details class="advanced">
+            <summary>Nhánh (để trống: đọc từ GitHub bằng gh)</summary>
+            <div class="pair">
+              <label class="block">
+                <span class="label">Nhánh của PR</span>
+                <input v-model="branch" class="field font-mono" placeholder="feat/..." />
+              </label>
+              <label class="block">
+                <span class="label">PR vào nhánh</span>
+                <input v-model="base" class="field font-mono" placeholder="develop" />
+              </label>
+            </div>
+          </details>
+          <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy || !url.trim()" @click="submit">
-          <Link2 :size="13" /> {{ busy ? 'Đang đọc PR…' : 'Gắn PR' }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <Link2 v-else :size="13" />
+          <span>{{ busy ? 'Đang đọc PR…' : 'Gắn PR' }}</span>
         </button>
       </div>
     </div>
@@ -57,7 +61,7 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { Link2, X } from 'lucide-vue-next';
+import { Link2, LoaderCircle, X } from 'lucide-vue-next';
 import { ipcClient } from '@/ipc/client';
 import type { AgentRun } from '@/types/agents';
 

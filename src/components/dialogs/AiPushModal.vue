@@ -9,59 +9,63 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="hint">
-          Agent làm như khi bạn tự push, theo skill push của dự án nếu có: fetch, rebase lên nhánh đích, gỡ xung đột, chạy
-          lệnh kiểm tra và sửa lỗi, rồi <code>git push --force-with-lease</code> lên nhánh PR (không bao giờ
-          <code>--no-verify</code>). Agent làm trong worktree riêng, <strong>có quyền push</strong>. App chỉ coi là xong
-          khi nhánh trên GitHub đúng bằng commit agent làm ra.
-        </p>
-        <div class="targets font-mono">
-          <div v-for="pr in pullRequests" :key="pr.url">{{ pr.branch }} → {{ pr.base }}</div>
-        </div>
-        <div class="row">
+        <fieldset class="modal-fieldset" :disabled="busy">
+          <p class="hint">
+            Agent làm như khi bạn tự push, theo skill push của dự án nếu có: fetch, rebase lên nhánh đích, gỡ xung đột, chạy
+            lệnh kiểm tra và sửa lỗi, rồi <code>git push --force-with-lease</code> lên nhánh PR (không bao giờ
+            <code>--no-verify</code>). Agent làm trong worktree riêng, <strong>có quyền push</strong>. App chỉ coi là xong
+            khi nhánh trên GitHub đúng bằng commit agent làm ra.
+          </p>
+          <div class="targets font-mono">
+            <div v-for="pr in pullRequests" :key="pr.url">{{ pr.branch }} → {{ pr.base }}</div>
+          </div>
+          <div class="row">
+            <label class="block">
+              <span class="label">CLI</span>
+              <select v-model="cli" class="field">
+                <option v-for="item in AGENT_CLIS" :key="item" :value="item" :disabled="!installed(item)">
+                  {{ item }}{{ installed(item) ? '' : ' (chưa cài)' }}
+                </option>
+              </select>
+            </label>
+            <label class="block grow">
+              <span class="label">Model</span>
+              <input
+                v-model="model"
+                class="field font-mono"
+                :list="`ai-push-models-${cli}`"
+                :placeholder="profileModelHint(clis.find((info) => info.cli === cli)?.profile, 'lead')"
+              />
+              <datalist :id="`ai-push-models-${cli}`">
+                <option v-for="item in modelsOf(cli)" :key="item.id" :value="item.id">{{ item.label }}</option>
+              </datalist>
+            </label>
+            <label class="block">
+              <span class="label">Effort</span>
+              <select v-model="effort" class="field" :disabled="cli === 'cursor'">
+                <option value="">mặc định</option>
+                <option v-for="level in EFFORT_LEVELS" :key="level" :value="level">{{ level }}</option>
+              </select>
+            </label>
+          </div>
           <label class="block">
-            <span class="label">CLI</span>
-            <select v-model="cli" class="field">
-              <option v-for="item in AGENT_CLIS" :key="item" :value="item" :disabled="!installed(item)">
-                {{ item }}{{ installed(item) ? '' : ' (chưa cài)' }}
-              </option>
-            </select>
-          </label>
-          <label class="block grow">
-            <span class="label">Model</span>
-            <input
-              v-model="model"
+            <span class="label">Ghi chú cho agent (tùy chọn)</span>
+            <textarea
+              v-model="note"
+              rows="4"
               class="field font-mono"
-              :list="`ai-push-models-${cli}`"
-              :placeholder="profileModelHint(clis.find((info) => info.cli === cli)?.profile, 'lead')"
-            />
-            <datalist :id="`ai-push-models-${cli}`">
-              <option v-for="item in modelsOf(cli)" :key="item.id" :value="item.id">{{ item.label }}</option>
-            </datalist>
+              placeholder="Ví dụ: khi xung đột ở messages/ja/account.json thì giữ câu của develop"
+            ></textarea>
           </label>
-          <label class="block">
-            <span class="label">Effort</span>
-            <select v-model="effort" class="field" :disabled="cli === 'cursor'">
-              <option value="">mặc định</option>
-              <option v-for="level in EFFORT_LEVELS" :key="level" :value="level">{{ level }}</option>
-            </select>
-          </label>
-        </div>
-        <label class="block">
-          <span class="label">Ghi chú cho agent (tùy chọn)</span>
-          <textarea
-            v-model="note"
-            rows="4"
-            class="field font-mono"
-            placeholder="Ví dụ: khi xung đột ở messages/ja/account.json thì giữ câu của develop"
-          ></textarea>
-        </label>
-        <div v-if="error" class="error">{{ error }}</div>
+          <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="submit">
-          <Sparkles :size="13" /> {{ busy ? 'Đang bắt đầu…' : 'Giao cho AI push' }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <Sparkles v-else :size="13" />
+          <span>{{ busy ? 'Đang bắt đầu…' : 'Giao cho AI push' }}</span>
         </button>
       </div>
     </div>
@@ -70,7 +74,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { Sparkles, X } from 'lucide-vue-next';
+import { LoaderCircle, Sparkles, X } from 'lucide-vue-next';
 import { ipcClient } from '@/ipc/client';
 import type { AgentCli, AgentRun, CliInfo, PullRequest } from '@/types/agents';
 import { AGENT_CLIS, EFFORT_LEVELS, profileModelHint } from '@/types/agents';

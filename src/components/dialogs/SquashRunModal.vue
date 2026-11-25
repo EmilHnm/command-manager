@@ -9,30 +9,35 @@
         </button>
       </div>
       <div class="modal-body">
-        <p class="hint">
-          Gộp các commit của nhánh <code>{{ run?.integration_branch }}</code> thành một commit (code giữ nguyên).
-          <template v-if="run?.pull_requests.length">
-            PR đã push sẽ được ghi đè ở lần push tới (có lease, chỉ khi nhánh trên origin chưa ai đổi).
-          </template>
-        </p>
-        <div v-if="loading" class="hint">Đang đọc commit…</div>
-        <template v-else-if="commits">
-          <div v-for="repo in commits.repos" :key="repo.repo" class="repo">
-            <div class="repo-head">
-              <span class="font-mono">{{ repo.repo === '.' ? 'repo' : repo.repo }}</span>
-              <span class="count">{{ repo.subjects.length }} commit</span>
-            </div>
-            <ol class="subjects custom-scrollbar">
-              <li v-for="(subject, index) in repo.subjects" :key="index" class="font-mono">{{ subject }}</li>
-            </ol>
+        <fieldset class="modal-fieldset" :disabled="busy || loading">
+          <p class="hint">
+            Gộp các commit của nhánh <code>{{ run?.integration_branch }}</code> thành một commit (code giữ nguyên).
+            <template v-if="run?.pull_requests.length">
+              PR đã push sẽ được ghi đè ở lần push tới (có lease, chỉ khi nhánh trên origin chưa ai đổi).
+            </template>
+          </p>
+          <div v-if="loading" class="hint flex items-center gap-2">
+            <LoaderCircle :size="14" class="spin text-primary" />
+            <span>Đang đọc commit…</span>
           </div>
-          <p v-if="!commits.repos.length" class="hint">Lượt chạy chưa có commit nào so với nhánh gốc.</p>
-          <label class="block">
-            <span class="label">Commit message (theo quy ước của repo)</span>
-            <textarea v-model="message" rows="7" class="field font-mono" :disabled="busy"></textarea>
-          </label>
-        </template>
-        <div v-if="error" class="error">{{ error }}</div>
+          <template v-else-if="commits">
+            <div v-for="repo in commits.repos" :key="repo.repo" class="repo">
+              <div class="repo-head">
+                <span class="font-mono">{{ repo.repo === '.' ? 'repo' : repo.repo }}</span>
+                <span class="count">{{ repo.subjects.length }} commit</span>
+              </div>
+              <ol class="subjects custom-scrollbar">
+                <li v-for="(subject, index) in repo.subjects" :key="index" class="font-mono">{{ subject }}</li>
+              </ol>
+            </div>
+            <p v-if="!commits.repos.length" class="hint">Lượt chạy chưa có commit nào so với nhánh gốc.</p>
+            <label class="block">
+              <span class="label">Commit message (theo quy ước của repo)</span>
+              <textarea v-model="message" rows="7" class="field font-mono" :disabled="busy"></textarea>
+            </label>
+          </template>
+          <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
@@ -42,7 +47,9 @@
           :disabled="busy || loading || !canSquash || !message.trim()"
           @click="submit"
         >
-          <GitCommitVertical :size="13" /> {{ busy ? 'Đang gộp…' : 'Gộp thành 1 commit' }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <GitCommitVertical v-else :size="13" />
+          <span>{{ busy ? 'Đang gộp…' : 'Gộp thành 1 commit' }}</span>
         </button>
       </div>
     </div>
@@ -51,7 +58,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { GitCommitVertical, X } from 'lucide-vue-next';
+import { GitCommitVertical, LoaderCircle, X } from 'lucide-vue-next';
 import { ipcClient } from '@/ipc/client';
 import type { AgentRun, RunCommits } from '@/types/agents';
 

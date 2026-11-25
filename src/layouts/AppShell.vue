@@ -66,6 +66,9 @@
 
     <!-- Files: drag label, Transfers drawer, MOD-20, notices (SCR-08) -->
     <TransfersLayer />
+
+    <!-- Global Text & Input Context Menu -->
+    <TextContextMenu ref="textContextMenuRef" />
   </div>
 </template>
 
@@ -197,10 +200,18 @@ if (import.meta.env.DEV) {
 
 // The webview's own menu (Reload, Inspect Element, ...) does not belong in
 // the app; copy, paste and inspect have keyboard shortcuts instead.
-const blockContextMenu = (event: MouseEvent) => event.preventDefault();
+import TextContextMenu from '@/components/common/TextContextMenu.vue';
+
+const textContextMenuRef = ref<InstanceType<typeof TextContextMenu> | null>(null);
+
+const onContextMenu = (event: MouseEvent) => {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  textContextMenuRef.value?.open(event);
+};
 
 onMounted(async () => {
-  window.addEventListener('contextmenu', blockContextMenu);
+  window.addEventListener('contextmenu', onContextMenu);
   initGlobalKeybindingsListener();
   void fetchKeybindings().catch(console.error);
   void initLifecycleListener().catch(console.error);
@@ -232,7 +243,7 @@ onUnmounted(() => {
   if (unlistenAuth) unlistenAuth();
   disposeLifecycleListener();
   disposeGlobalKeybindingsListener();
-  window.removeEventListener('contextmenu', blockContextMenu);
+  window.removeEventListener('contextmenu', onContextMenu);
 });
 </script>
 

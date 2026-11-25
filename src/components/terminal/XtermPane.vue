@@ -69,7 +69,12 @@
     <div
       ref="terminalElement"
       class="terminal-viewport"
+      tabindex="-1"
+      style="outline: none;"
       @click="focusTerminal"
+      @pointerdown="focusTerminal"
+      @keydown="handleTerminalKeydown"
+      @contextmenu.prevent.stop="openTerminalContextMenu"
     >
       <div v-if="suggestionText" class="ghost-suggestion" :style="[suggestionPosition, ghostFontStyle]" aria-hidden="true">{{ suggestionText }}</div>
       <div v-if="suggestionPopup" class="suggestion-popup" :style="popupPosition">
@@ -143,6 +148,78 @@
         </span>
       </div>
     </Teleport>
+
+    <!-- Terminal Context Menu -->
+    <Teleport to="body">
+      <div
+        v-if="contextMenu.visible"
+        ref="contextMenuEl"
+        class="text-context-menu"
+        :style="{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }"
+        role="menu"
+        @contextmenu.prevent.stop
+        @pointerdown.stop
+      >
+        <button
+          type="button"
+          class="tcm-item"
+          role="menuitem"
+          :disabled="!term?.hasSelection()"
+          @click="handleMenuCopy"
+        >
+          <Copy :size="13" class="tcm-icon" />
+          <span class="tcm-label">Sao chép</span>
+          <span class="tcm-shortcut">Ctrl+Shift+C</span>
+        </button>
+
+        <button
+          v-if="isWritableTerminal"
+          type="button"
+          class="tcm-item"
+          role="menuitem"
+          @click="handleMenuPaste"
+        >
+          <ClipboardPaste :size="13" class="tcm-icon" />
+          <span class="tcm-label">Dán</span>
+          <span class="tcm-shortcut">Ctrl+Shift+V</span>
+        </button>
+
+        <button
+          type="button"
+          class="tcm-item"
+          role="menuitem"
+          @click="handleMenuSelectAll"
+        >
+          <CheckSquare :size="13" class="tcm-icon" />
+          <span class="tcm-label">Chọn tất cả</span>
+          <span class="tcm-shortcut">Ctrl+Shift+A</span>
+        </button>
+
+        <div class="tcm-separator" />
+
+        <button
+          type="button"
+          class="tcm-item"
+          role="menuitem"
+          @click="handleMenuFind"
+        >
+          <Search :size="13" class="tcm-icon" />
+          <span class="tcm-label">Tìm kiếm…</span>
+          <span class="tcm-shortcut">Ctrl+Shift+F</span>
+        </button>
+
+        <button
+          v-if="isWritableTerminal"
+          type="button"
+          class="tcm-item"
+          role="menuitem"
+          @click="handleMenuClear"
+        >
+          <Trash2 :size="13" class="tcm-icon" />
+          <span class="tcm-label">Xóa màn hình</span>
+        </button>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -153,7 +230,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { markSessionShown } from './shownSessions';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { RefreshCw, Trash2, Square, RotateCw, LoaderCircle, ExternalLink, ChevronUp, ChevronDown, X, AlertTriangle } from 'lucide-vue-next';
+import { RefreshCw, Trash2, Square, RotateCw, LoaderCircle, ExternalLink, ChevronUp, ChevronDown, X, AlertTriangle, CheckSquare, ClipboardPaste, Copy, Search } from 'lucide-vue-next';
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 import { usePtyStream } from '@/composables/usePtyStream';
 import type { ProcessLifecycleStatus, CommandHistory } from '@/types/models';
@@ -268,12 +345,131 @@ watch([suggestionPopup, suggestionText], ([isOpen, text]) => {
   setSuggestScope(terminalElement.value, Boolean(isOpen || text));
 });
 
+const isWritableTerminal = computed(() => {
+  return props.shellKind !== 'agent' && props.processStatus === 'running';
+});
+
 const isPaneFocused = (): boolean => {
   return Boolean(
     terminalElement.value &&
-    document.activeElement &&
-    (terminalElement.value === document.activeElement || terminalElement.value.contains(document.activeElement))
+    (terminalElement.value === document.activeElement ||
+      (document.activeElement && terminalElement.value.contains(document.activeElement)))
   );
+};
+
+const handleTerminalKeydown = (e: KeyboardEvent) => {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) {
+    if (term?.hasSelection()) {
+      const selection = term.getSelection();
+      if (selection) {
+        void ipcClient.writeClipboardText(selection).catch(console.error);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }
+  }
+};
+
+const contextMenu = ref({
+  visible: false,
+  x: 0,
+  y: 0,
+});
+const contextMenuEl = ref<HTMLElement | null>(null);
+
+const placeContextMenu = async (clientX: number, clientY: number) => {
+  await nextTick();
+  const el = contextMenuEl.value;
+  if (!el) return;
+  const { innerWidth: vw, innerHeight: vh } = window;
+  const { offsetWidth: mw, offsetHeight: mh } = el;
+  let x = clientX;
+  let y = clientY;
+  if (x + mw > vw - 8) x = Math.max(8, vw - mw - 8);
+  if (y + mh > vh - 8) y = Math.max(8, vh - mh - 8);
+  contextMenu.value.x = x;
+  contextMenu.value.y = y;
+};
+
+const openTerminalContextMenu = (event: MouseEvent) => {
+  contextMenu.value = {
+    visible: true,
+    x: event.clientX,
+    y: event.clientY,
+  };
+  void placeContextMenu(event.clientX, event.clientY);
+  setupContextMenuListeners(true);
+};
+
+const closeTerminalContextMenu = () => {
+  contextMenu.value.visible = false;
+  setupContextMenuListeners(false);
+};
+
+const handleMenuCopy = () => {
+  if (term?.hasSelection()) {
+    const sel = term.getSelection();
+    if (sel) void ipcClient.writeClipboardText(sel).catch(console.error);
+  }
+  closeTerminalContextMenu();
+};
+
+const handleMenuPaste = () => {
+  if (isWritableTerminal.value) {
+    void ipcClient.readClipboardText()
+      .then((text) => {
+        if (text) pasteText(text);
+      })
+      .catch((error) => {
+        console.error(error);
+        useTransfers().notify(error instanceof Error ? error.message : String(error), 'error');
+      });
+  }
+  closeTerminalContextMenu();
+};
+
+const handleMenuSelectAll = () => {
+  term?.selectAll();
+  closeTerminalContextMenu();
+};
+
+const handleMenuClear = () => {
+  handleClear();
+  closeTerminalContextMenu();
+};
+
+const handleMenuFind = () => {
+  openSearch();
+  closeTerminalContextMenu();
+};
+
+const onPointerDownOutside = (e: PointerEvent) => {
+  if (contextMenuEl.value && !contextMenuEl.value.contains(e.target as Node)) {
+    closeTerminalContextMenu();
+  }
+};
+
+const onContextMenuKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') closeTerminalContextMenu();
+};
+
+let menuListening = false;
+const setupContextMenuListeners = (enable: boolean) => {
+  if (enable === menuListening) return;
+  menuListening = enable;
+  if (enable) {
+    setTimeout(() => {
+      window.addEventListener('pointerdown', onPointerDownOutside, { capture: true });
+      window.addEventListener('keydown', onContextMenuKeyDown, { capture: true });
+      window.addEventListener('blur', closeTerminalContextMenu);
+      window.addEventListener('resize', closeTerminalContextMenu);
+    });
+  } else {
+    window.removeEventListener('pointerdown', onPointerDownOutside, { capture: true });
+    window.removeEventListener('keydown', onContextMenuKeyDown, { capture: true });
+    window.removeEventListener('blur', closeTerminalContextMenu);
+    window.removeEventListener('resize', closeTerminalContextMenu);
+  }
 };
 
 useKeyCommand('terminal.toggleSuggest', () => {
@@ -715,6 +911,17 @@ onMounted(async () => {
   term.attachCustomKeyEventHandler((event) => {
     if (event.type !== 'keydown') return true;
 
+    // Ctrl+C with selection copies instead of interrupting/sending ^C
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'c' || event.key === 'C')) {
+      if (term?.hasSelection()) {
+        const sel = term.getSelection();
+        if (sel) {
+          void ipcClient.writeClipboardText(sel).catch(console.error);
+          return false;
+        }
+      }
+    }
+
     // Check with unified keybindings dispatcher first.
     // If the event matches a registered action, return false so xterm
     // does not translate it into PTY data (e.g. ^N or ESC ^R).
@@ -904,6 +1111,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  setupContextMenuListeners(false);
   setSuggestScope(terminalElement.value, false);
   window.removeEventListener('keydown', handleWindowKeyDown);
   window.removeEventListener('keyup', handleWindowKeyUp);
@@ -1233,6 +1441,7 @@ const handleClear = () => {
 };
 
 const focusTerminal = () => {
+  terminalElement.value?.focus();
   term?.focus();
   term?.write('\x1b[?25h');
 };

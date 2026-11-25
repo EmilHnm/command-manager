@@ -4,11 +4,12 @@
       <div class="modal-head">
         <Users :size="16" />
         <span class="modal-title">Giao lại các task lỗi</span>
-        <button type="button" class="btn-close" title="Đóng" @click="emit('close')">
+        <button type="button" class="btn-close" title="Đóng" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </div>
       <div class="modal-body">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <p class="hint">
           Mỗi task mở phiên mới với agent được chọn, trên cùng worktree (code dở vẫn còn), rồi lượt chạy làm lần lượt
           từng task. Để trống model là dùng mặc định trong Đội &amp; CLI.
@@ -58,11 +59,14 @@
           </label>
         </div>
         <div v-if="error" class="error">{{ error }}</div>
+        </fieldset>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary btn-sm" :disabled="busy" @click="emit('close')">Hủy</button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="busy || picked.length === 0" @click="submit">
-          <Play :size="13" /> {{ busy ? 'Đang giao…' : `Giao lại ${picked.length} task và chạy tiếp` }}
+          <LoaderCircle v-if="busy" :size="13" class="spin" />
+          <Play v-else :size="13" />
+          <span>{{ busy ? 'Đang giao…' : `Giao lại ${picked.length} task và chạy tiếp` }}</span>
         </button>
       </div>
     </div>
@@ -71,7 +75,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { Play, Users, X } from 'lucide-vue-next';
+import { LoaderCircle, Play, Users, X } from 'lucide-vue-next';
 import type { AgentCli, AgentTask, CliInfo } from '@/types/agents';
 import { AGENT_CLIS, EFFORT_LEVELS, MAX_TIMEOUT_MINUTES, profileModelHint } from '@/types/agents';
 import { useAgentModels } from '@/composables/useAgentModels';

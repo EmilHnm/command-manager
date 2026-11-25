@@ -19,13 +19,14 @@
             </span>
           </div>
         </div>
-        <button type="button" class="btn-close" title="Đóng (Esc)" @click="emit('close')">
+        <button type="button" class="btn-close" title="Đóng (Esc)" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </div>
 
       <!-- Body -->
       <div class="modal-body custom-scrollbar">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <!-- Task current info pill -->
         <div class="current-task-pill font-mono">
           <span class="pill-label">Hiện tại:</span>
@@ -104,6 +105,7 @@
           <AlertCircle :size="14" />
           <span>{{ error }}</span>
         </div>
+        </fieldset>
       </div>
 
       <!-- Footer -->
@@ -117,7 +119,8 @@
           :disabled="busy"
           @click="handleSubmit"
         >
-          <UserCheck :size="14" />
+          <LoaderCircle v-if="busy" :size="14" class="spin" />
+          <UserCheck v-else :size="14" />
           <span>{{ busy ? 'Đang giao lại…' : runPaused && resume ? `Giao cho ${cli} & tiếp tục` : `Giao lại cho ${cli}` }}</span>
         </button>
       </div>
@@ -127,7 +130,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { AlertCircle, UserCheck, X } from 'lucide-vue-next';
+import { AlertCircle, LoaderCircle, UserCheck, X } from 'lucide-vue-next';
 import type { AgentCli, AgentTask, CliInfo } from '@/types/agents';
 import { AGENT_CLIS, EFFORT_LEVELS, MAX_TIMEOUT_MINUTES, profileModelHint } from '@/types/agents';
 import { useAgentModels } from '@/composables/useAgentModels';

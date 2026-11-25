@@ -19,13 +19,14 @@
             </span>
           </div>
         </div>
-        <button class="btn-close" title="Đóng (Esc)" @click="emit('close')">
+        <button class="btn-close" title="Đóng (Esc)" :disabled="busy" @click="emit('close')">
           <X :size="16" />
         </button>
       </div>
 
       <!-- Body -->
       <div class="modal-body custom-scrollbar">
+        <fieldset class="modal-fieldset" :disabled="busy">
         <!-- Review context hint if available -->
         <div v-if="task.last_review && task.last_review.comments?.length" class="review-context-box">
           <div class="context-head">
@@ -78,6 +79,7 @@
           <AlertCircle :size="14" />
           <span>{{ error }}</span>
         </div>
+        </fieldset>
       </div>
 
       <!-- Footer -->
@@ -91,7 +93,8 @@
           :disabled="busy || !feedbackText.trim()"
           @click="handleSubmit"
         >
-          <Zap :size="14" />
+          <LoaderCircle v-if="busy" :size="14" class="spin" />
+          <Zap v-else :size="14" />
           <span>{{ busy ? 'Đang gửi…' : 'Gửi cho agent sửa ngay' }}</span>
         </button>
       </div>
@@ -101,7 +104,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { AlertCircle, AlertTriangle, X, Zap } from 'lucide-vue-next';
+import { AlertCircle, AlertTriangle, LoaderCircle, X, Zap } from 'lucide-vue-next';
 import type { AgentTask } from '@/types/agents';
 
 const props = defineProps<{
