@@ -666,22 +666,44 @@
               <pre class="handoff-text">{{ selectedTask.handoff }}</pre>
             </div>
 
-            <!-- Automated Verification Guard Strip -->
-            <div v-if="(selectedTask.checks && selectedTask.checks.length) || selectedTask.out_of_scope.length" class="guard-strip font-mono">
+            <!-- Automated Verification Checks -->
+            <div v-if="selectedTask.checks && selectedTask.checks.length" class="verification-checks-strip font-mono">
               <div
-                v-for="check in selectedTask.checks || []"
+                v-for="check in selectedTask.checks"
                 :key="check.command"
-                class="guard-item"
+                class="check-guard-item"
                 :class="check.ok ? 'pass' : 'fail'"
-                :title="check.ok ? undefined : check.output"
+                :title="check.ok ? `${check.command} (${(check.duration_ms / 1000).toFixed(1)}s) ✓` : (check.output || check.command)"
               >
                 <CheckCircle2 v-if="check.ok" :size="13" />
                 <AlertCircle v-else :size="13" />
-                <span>{{ check.command }} ({{ (check.duration_ms / 1000).toFixed(1) }}s) {{ check.ok ? '✓' : '✗' }}</span>
+                <span class="check-command-text">{{ check.command }} ({{ (check.duration_ms / 1000).toFixed(1) }}s) {{ check.ok ? '✓' : '✗' }}</span>
               </div>
-              <div v-if="selectedTask.out_of_scope.length" class="guard-item warning">
-                <AlertCircle :size="13" />
-                <span>Phạm vi: ⚠ Sửa ngoài scope: {{ selectedTask.out_of_scope.join(', ') }}</span>
+            </div>
+
+            <!-- Scope Guard Alert Box (Anti-overflow layout for multiple & long file paths) -->
+            <div v-if="selectedTask.out_of_scope && selectedTask.out_of_scope.length" class="scope-guard-card font-mono">
+              <div class="scope-guard-header">
+                <div class="scope-guard-title-group">
+                  <AlertTriangle :size="14" class="scope-warn-icon" />
+                  <span class="scope-guard-title font-bold">
+                    Phạm vi tệp: ⚠ Phát hiện {{ selectedTask.out_of_scope.length }} tệp sửa ngoài scope khai báo
+                  </span>
+                </div>
+                <span v-if="selectedTask.scope" class="scope-declared-badge" :title="`Scope khai báo: ${selectedTask.scope}`">
+                  Scope: {{ selectedTask.scope }}
+                </span>
+              </div>
+              <div class="scope-pills-wrap custom-scrollbar">
+                <span
+                  v-for="file in selectedTask.out_of_scope"
+                  :key="file"
+                  class="scope-file-pill"
+                  :title="file"
+                >
+                  <FileCode :size="12" class="pill-icon" />
+                  <span class="pill-filename">{{ file }}</span>
+                </span>
               </div>
             </div>
 
@@ -2592,6 +2614,10 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 600;
   margin: 0;
+  max-width: 460px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hero-meta-badge {
@@ -2601,6 +2627,10 @@ onUnmounted(() => {
   border: 1px solid var(--border-subtle, #242a3e);
   border-radius: 4px;
   color: var(--text-secondary, #94a3b8);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hero-timer {
@@ -3136,31 +3166,129 @@ onUnmounted(() => {
   margin-left: 4px;
 }
 
-.guard-strip {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+/* Automated Verification Checks */
+.verification-checks-strip {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.guard-item {
-  display: flex;
+.check-guard-item {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 11px;
+  max-width: 100%;
+  min-width: 0;
+  transition: all 0.15s ease;
 }
 
-.guard-item.pass {
+.check-guard-item .check-command-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 380px;
+}
+
+.check-guard-item.pass {
   background-color: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(16, 185, 129, 0.25);
   color: #34d399;
 }
 
-.guard-item.warning {
-  background-color: rgba(245, 158, 11, 0.08);
-  border: 1px solid rgba(245, 158, 11, 0.2);
+.check-guard-item.fail {
+  background-color: rgba(239, 68, 68, 0.08);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+
+/* Scope Guard Alert Box - Robust anti-overflow design */
+.scope-guard-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background-color: rgba(245, 158, 11, 0.06);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 6px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.scope-guard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scope-guard-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scope-warn-icon {
   color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.scope-guard-title {
+  font-size: 11.5px;
+  color: #fbbf24;
+  line-height: 1.3;
+}
+
+.scope-declared-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  background-color: rgba(15, 17, 23, 0.6);
+  border: 1px solid rgba(245, 158, 11, 0.2);
+  border-radius: 3px;
+  color: var(--text-muted, #94a3b8);
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scope-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  max-height: 96px;
+  overflow-y: auto;
+}
+
+.scope-file-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  background-color: var(--bg-app-base, #0f1117);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 4px;
+  font-size: 11px;
+  color: #fde68a;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.scope-file-pill .pill-icon {
+  flex-shrink: 0;
+  color: #fbbf24;
+}
+
+.scope-file-pill .pill-filename {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Diff Snippet */

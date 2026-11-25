@@ -1191,7 +1191,7 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
 * CLI nào làm leader, CLI nào làm worker là **do người dùng chọn**, không cố định Claude. CLI hỗ trợ sẵn: `claude`, `codex`, `agy` (Google Antigravity), `cursor-agent` (Cursor CLI, bí danh `agent`), `gemini`.
 * Người dùng giữ quyền quyết định ở hai **cổng duyệt**: duyệt thiết kế + kế hoạch trước khi viết code, và duyệt trước khi merge vào nhánh gốc. Giữa hai cổng, app tự chạy.
 * Không push, không đụng nhánh gốc trước cổng 2.
-* **Stitch Screen Reference:** Screen ID `63f5ad75de4e4f02b8c545d6f1e19368` tại Project `14914224436748087443`.
+* **Stitch Screen Reference:** Screen ID `76d6c60c70f84a4cb574bcef8d0692e4` tại Project `14914224436748087443`.
 
 #### 2. Quyết định Kỹ thuật (chốt trước khi triển khai)
 | Vấn đề | Quyết định | Lý do |
@@ -1210,9 +1210,11 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
 
 #### 3. Vòng đời một lượt chạy (Run)
 ```
- Yêu cầu ──► [1 Thiết kế] ──► [2 Kế hoạch] ──► ⛩ CỔNG 1 ──► [3 Triển khai] ⇄ [4 Review] ──► [5 Tích hợp] ──► ⛩ CỔNG 2 ──► Merge local
-            leader, đọc      leader, JSON       người dùng    worker, ghi      leader, đọc     app + leader       người dùng
+ Yêu cầu ──► [0 Nghiên cứu] ──► ⛩ CỔNG 0 ──► [1 Thiết kế] ──► [2 Kế hoạch] ──► ⛩ CỔNG 1 ──► [3 Triển khai] ⇄ [4 Review] ──► [5 Tích hợp] ──► ⛩ CỔNG 2 ──► Merge local / PR
+            leader, đọc       người dùng    leader, đọc      leader, JSON       người dùng    worker, ghi      leader, đọc     app + leader       người dùng
 ```
+0. **Nghiên cứu & QA (Tùy chọn / Tự động):** leader tìm hiểu codebase, các file liên quan, kiểm tra câu hỏi làm rõ nếu yêu cầu chưa rõ ràng; xuất báo cáo tìm hiểu (Research report).
+   * **⛩ Cổng 0 — Duyệt nghiên cứu & QA (MOD-24):** Người dùng trả lời câu hỏi của leader hoặc duyệt báo cáo để sang bước Thiết kế.
 1. **Thiết kế** (leader, chỉ đọc, cwd = repo): đọc code + `AGENTS.md`/`CLAUDE.md` nếu có. Trả về tài liệu thiết kế (markdown): phạm vi, kiến trúc, **API contract / kiểu dữ liệu dùng chung**, rủi ro.
 2. **Kế hoạch** (leader, cùng phiên): trả JSON danh sách task:
    ```json
@@ -1226,7 +1228,7 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
    * tạo worktree từ HEAD nhánh tích hợp → chạy lệnh chuẩn bị → gọi worker với prompt gồm: thiết kế, contract, task, tiêu chí chấp nhận, phạm vi tệp;
    * worker xong → app commit → chạy lệnh kiểm tra trong worktree.
    * Worker thoát mã 0 mà **không thay đổi tệp nào** = task lỗi "Không có thay đổi" (bắt trường hợp agent bị từ chối quyền nhưng vẫn báo thành công, như `agy -p`).
-   * Tệp sửa ngoài `scope` → cảnh báo trong review, không chặn.
+   * Tệp sửa ngoài `scope` → cảnh báo trong Task Inspector & review, không chặn.
    * Hai task có `scope` chồng nhau không chạy song song.
 5. **Review** (leader, chỉ đọc, phiên review riêng cho mỗi task): nhận diff + kết quả kiểm tra, trả JSON:
    ```json
@@ -1236,39 +1238,88 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
    * `changes_requested` → gửi góp ý vào **đúng phiên của worker** → commit mới → review lại. Tối đa N vòng (mặc định 3), quá thì task chuyển "Cần người xem".
    * `approved` → app merge nhánh task vào nhánh tích hợp. Xung đột merge → nhờ worker giải quyết trong worktree của nó (rebase lên nhánh tích hợp), không được thì "Cần người xem".
 6. **Tích hợp:** khi mọi task xong, chạy lệnh kiểm tra trên nhánh tích hợp. Lỗi → leader phân loại thành task sửa (quay lại bước 4) hoặc báo người dùng.
-7. **⛩ Cổng 2 — Duyệt merge (MOD-23):** tóm tắt toàn bộ diff, kết quả kiểm tra, chi phí. Chọn:
+7. **⛩ Cổng 2 — Duyệt merge & Mở PR (MOD-23):** tóm tắt toàn bộ diff, kết quả kiểm tra, chi phí. Chọn:
    * *Merge vào `<nhánh gốc>`* (local, `--no-ff`, không push);
+   * *Push & tạo PR* hoặc *Push lên PR hiện tại* (qua MOD-31);
    * *Giữ nhánh* `cm/<run>/integration` để tự xem/tạo PR;
    * *Bỏ lượt chạy* (xóa worktree + nhánh, có xác nhận).
 
 **Dừng / tiếp tục:** *Tạm dừng* chờ các agent đang chạy xong lượt hiện tại rồi dừng; *Dừng ngay* kết thúc tiến trình (task về "Chờ", worktree giữ nguyên). Tắt app khi đang chạy = tạm dừng; mở lại thì lượt chạy hiện "Đã tạm dừng — Tiếp tục".
 
-**Giới hạn an toàn mỗi lượt chạy:** số agent song song (mặc định 2), thời gian tối đa mỗi lượt gọi (mặc định 20 phút), tổng số lượt gọi, số vòng review. Chạm giới hạn → tạm dừng và hỏi.
+**Giới hạn an toàn mỗi lượt chạy (MOD-25):** số agent song song (mặc định 2), thời gian tối đa mỗi lượt gọi (mặc định 20 phút), tổng số lượt gọi, số vòng review, ngưỡng ngân sách USD. Chạm giới hạn → tạm dừng và hỏi.
 
-#### 4. Wireframe Chi tiết
+#### 4. Wireframe Chi tiết (Bản thiết kế Tinh chỉnh Toàn diện)
 Vào màn hình: mục **Agent Studio** ở thanh điều hướng; chuột phải thư mục trong Files pane local → *Mở Agent Studio tại đây*; Command Palette `Agent Studio: Mở thư mục…`; nút ở tab terminal local (dùng cwd hiện tại).
 
 ```
-+--------------------------------------------------------------------------------------------------+
-| Agent Studio   📁 ~/projects/shop  (feat/cart ✓ sạch)   [Đổi thư mục]        [Đội & CLI] [+ Lượt mới] |
-+----------------------+---------------------------------------------------------------------------+
-| LƯỢT CHẠY            |  "Thêm giỏ hàng có mã giảm giá"            Leader: claude · ⏸ Tạm dừng ⏹ Dừng |
-| ● Giỏ hàng   Review  |  ① Thiết kế ✓ ─ ② Kế hoạch ✓ ─ ⛩1 ✓ ─ ③ Triển khai ● ─ ④ Tích hợp ─ ⛩2          |
-| ✓ Đăng nhập  Đã merge|  ┌ Task ──────────────────────┬ Vai ──────┬ Agent ┬ Trạng thái ───┬ Vòng ┬ ±  ┐ |
-| ⏸ Báo cáo    Tạm dừng|  │ schema   Bảng cart, coupon │ backend   │ codex │ ✓ Đã merge    │ 1    │+82 │ |
-|                      |  │ api-cart API giỏ hàng      │ backend   │ codex │ ● Review (2/3)│ 2    │+240│ |
-|                      |  │ ui-cart  Trang giỏ hàng    │ frontend  │ agy   │ ● Đang làm    │ 1    │+95 │ |
-|                      |  │ e2e      Test luồng mua    │ test      │ claude│ ○ Chờ api-cart│ –    │    │ |
-|                      |  └────────────────────────────┴───────────┴───────┴───────────────┴──────┴────┘ |
-|                      |  ── api-cart ───────────────────────────────────────────────────────────── |
-|                      |  Review vòng 2: ✗ Cần sửa — "Thiếu kiểm tra coupon hết hạn" (must) src/cart.rs:88 |
-|                      |  Kiểm tra: cargo test ✓  · Phạm vi: ⚠ sửa ngoài scope: src/main.rs             |
-|                      |  [Xem log trực tiếp] [Xem diff] [Mở worktree trong Files] [Terminal tại worktree]|
-|                      |  [Giao lại cho agent khác ▾] [Bỏ qua review] [Cần người xem]                     |
-+----------------------+---------------------------------------------------------------------------+
-| Chi phí lượt này: 412k token · ~$3.10  ·  Agent đang chạy 2/2  ·  Đã gọi 9/60 lượt                |
-+--------------------------------------------------------------------------------------------------+
++----------------------------------------------------------------------------------------------------------------------------------------+
+| 🤖 Agent Studio  📁 ~/projects/shop (3 repo · 1 cần chú ý)      [Đổi thư mục ▾]    [Đội & CLI]    [+ Lượt mới]                         |
++--------------------------+-------------------------------------------------------------------------------------------------------------+
+| LƯỢT CHẠY / RUNS (3 act) |  ⑂ "Thêm giỏ hàng có mã giảm giá" [✎]  [Leader: codex] [3 repo ← cm/7f3a/integration] [⏱ 14m20s]             |
+| ● Giỏ hàng       Review  |    [⛩ Mở Cổng 2] [⏸ Tạm dừng] [⏹ Dừng ngay] [Báo cáo QA] [Chat leader] [Thiết lập] [Bỏ lượt] [Làm tiếp] [Xóa] |
+| ✓ Đăng nhập OAuth Đã merge|  ── Mô tả yêu cầu ──────────────────────────────────────────────────────────── [✎ Sửa] [Thu gọn / Xem hết ▾]  |
+| ⏸ Báo cáo PDF   Tạm dừng |  "Thêm giỏ hàng có mã giảm giá, áp dụng khi thanh toán; cập nhật backend api và frontend giao diện vue..."  |
+|                          |  ────────────────────────────────────────────────────────────────────────────────────────────────────────── |
+|                          |  ① QA (⛩0) ✓ ─ ② Thiết kế ✓ ─ ③ Kế hoạch ✓ ─ ⛩1 ✓ ─ ④ Triển khai ● ─ ⑤ Tích hợp ─ ⛩2                        |
+|                          |  ⑂ PR #142: shop/pull/142 (3 commit chưa push)  [Push lên PR] [--no-verify] [Push bằng AI] [Verify PR]      |
+|                          |  ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐ |
+|                          |  │ MÃ TRẬN PHÂN CHIA VÀ THỰC THI NHIỆM VỤ     Song song tối đa: 2 worker     [Giao lại 1 task lỗi]        │ |
+|                          |  ├──────────┬──────────────────────────┬───────────┬─────────┬──────────────────────┬─────────┬──────────────┤ |
+|                          |  │ Task     │ Repos                    │ Vai       │ Agent   │ Trạng thái           │ Vòng    │ ± Diff       │ |
+|                          |  ├──────────┼──────────────────────────┼───────────┼─────────┼──────────────────────┼─────────┼──────────────┤ |
+|                          |  │ schema   │ be                       │ backend   │ codex   │ ✓ Đã merge           │ 1       │ +82 / -12    │ |
+|                          |  │ api-cart │ be, docs                 │ backend   │ codex   │ ● Review (2/3)       │ 2       │ +240 / -35   │ |
+|                          |  │ ui-cart  │ fe (tiếp #1)             │ frontend  │ agy     │ ● Đang làm           │ 1       │ +95 / -8     │ |
+|                          |  │ e2e      │ test                     │ test      │ claude  │ ○ Chờ api-cart       │ –       │ –            │ |
+|                          |  └──────────┴──────────────────────────┴───────────┴─────────┴──────────────────────┴─────────┴──────────────┘ |
+|                          |                                                                                                             |
+|                          |  ╭── Task Inspector: api-cart ── [Agent: codex · sonnet] [Worktree: slot-1] [Vòng 2/3] ────────────────────╮ |
+|                          |  │ Toolbar: [Xem log reviewer] [Xem diff] [Mở trong Files] [Terminal tại worktree]                         │ |
+|                          |  │ Mô tả: API giỏ hàng và áp dụng giảm giá — Viết endpoint POST /cart/apply-coupon                         │ |
+|                          |  │ ⚠ Review vòng 2: ✗ Cần sửa — "Thiếu kiểm tra coupon hết hạn" (must) src/cart.rs:88                      │ |
+|                          |  │ Ghi chú bàn giao: Đã xuất hàm validate_coupon() trong cart_service.rs để bên UI dùng lại                │ |
+|                          |  │ ── Kiểm tra tự động (Verification Checks):                                                              │ |
+|                          |  │   [cargo test (1.4s) ✓]   [pnpm build (3.2s) ✓]   [pnpm lint (0.8s) ✓]                                    │ |
+|                          |  │ ── Cảnh báo Phạm vi (Scope Guard — Tự động bọc chống tràn):                                             │ |
+|                          |  │   ⚠ Sửa ngoài scope khai báo (2 tệp):                                                                    │ |
+|                          |  │   [ 📄 be/src/main.rs ]   [ 📄 docs/architecture/api_spec.yaml (rê chuột xem path đầy đủ...) ]             │ |
+|                          |  │ ── Diff Snippet Preview: be/src/cart.rs (Modified)                         [Xem toàn bộ diff →]          │ |
+|                          |  │   @@ -42,6 +42,12 @@ pub fn apply_coupon(cart: &mut Cart, code: &str) {                                  │ |
+|                          |  │   +   if coupon.is_expired() { return Err(CartError::CouponExpired); }                                   │ |
+|                          |  │   Footer: [Giao lại agent khác ▾] [Bỏ qua review] [Review lại] [Thử lại] [⚡ Yêu cầu agent sửa lại ngay]    │ |
+|                          |  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯ |
+|                          |                                                                                                             |
+|                          |  ╭── Hoạt động agent (Agent Activity) ─────────────────────────────────────────────────────────────────────╮ |
+|                          |  │ ● 8 lượt gọi • codex đang chạy…      [⊞ Lưới] [☰ Danh sách]   [Thu gọn / Mở hết]   [Terminal / Nhật ký] │ |
+|                          |  │ ┌───────────────────────────────┐ ┌───────────────────────────────┐ ┌────────────────────────────────┐  │ |
+|                          |  │ │ ▾ Leader · codex (đang review)│ │ ▸ schema · codex (✓ đã merge) │ │ ▸ ui-cart · agy (▸ mở để xem log)│  │ |
+|                          |  │ │ $ codex exec --output-schema  │ │   [Thu gọn - Tiết kiệm RAM]   │ │   [Chỉ tải log khi mở rộng]    │  │ |
+|                          |  │ │ Streaming review JSON...      │ │                               │ │                                │  │ |
+|                          |  │ └───────────────────────────────┘ └───────────────────────────────┘ └────────────────────────────────┘  │ |
+|                          |  ╰────────────────────────────────────────────────────────────────────────────────────────────────────────╯ |
++--------------------------+-------------------------------------------------------------------------------------------------------------+
+| Chi phí lượt này: 412k token · ~$3.10  ·  Agent đang chạy 1/2  ·  Đã gọi 9/60 lượt  ·  Hạn mức 5h: 62%                                |
++----------------------------------------------------------------------------------------------------------------------------------------+
 ```
+
+#### 4b. Quy chuẩn Chống Vỡ Giao Diện (Layout Integrity & Overflow Handling)
+Do đặc thù của quy trình đa agent đa repo, nhiều trường dữ liệu có độ dài rất lớn gây vỡ layout nếu không được kiểm soát chặt chẽ:
+1. **Phạm vi tệp (Scope Guard) — Giải pháp chống tràn dứt điểm:**
+   * **Vấn đề cũ:** Nhét cảnh báo `Phạm vi: ⚠ Sửa ngoài scope: file1, file2, file3...` vào lưới 3 cột cứng (`repeat(3, 1fr)`). Khi đường dẫn tệp dài hoặc có nhiều tệp, cột bị đẩy căng phồng làm vỡ toàn bộ chiều ngang của Task Inspector.
+   * **Giải pháp mới:**
+     * Tách riêng khối **Kiểm tra tự động** (các lệnh test) thành hàng flex-wrap co giãn (`display: flex; flex-wrap: wrap; gap: 8px;`).
+     * Khối **Cảnh báo Phạm vi (Scope Guard)** chiếm trọn bề ngang riêng (`grid-column: 1 / -1` hoặc full width block).
+     * Mỗi tệp ngoài scope được bọc thành một tag pill độc lập (`.scope-pill font-mono`). Pill có `max-width: 260px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;` kèm thuộc tính `title` hiển thị đường dẫn đầy đủ khi rê chuột.
+     * Container của danh sách pill có `display: flex; flex-wrap: wrap; gap: 6px; align-items: center;`.
+2. **Đường dẫn Multi-Repo & Nhánh Tích hợp:**
+   * Khi dự án có nhiều repo (vd 5–10 repo), danh sách nhánh `base_branch` không nối chuỗi thành 1 dòng text dài vô tận.
+   * Header và Modal Cổng 2 dùng `.branch-route-box` có `max-height: 60px; overflow-y: auto; flex-wrap: wrap;` và nút Close `[X]` được gắn `flex-shrink: 0` để không bao giờ bị đẩy mất.
+3. **Tiêu đề Lượt chạy & Yêu cầu (Prompt):**
+   * Tiêu đề lượt chạy (`run.title`) giới hạn tối đa 2 dòng hiển thị (`-webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; word-break: break-word;`).
+   * Mô tả yêu cầu gốc (`run.request`) có nút bật/tắt **"Thu gọn / Xem toàn bộ"** khi văn bản dài hơn 140 ký tự hoặc chứa nhiều dòng xuống hàng.
+4. **Hiệu năng & Tài nguyên Terminal (Lazy Loading):**
+   * Để tránh giật lag UI khi lượt chạy có hàng chục task và invocation, các Terminal Lane **mặc định đóng ban đầu** (chỉ mở tự động các agent đang chạy `running`).
+   * Terminal chỉ fetch log từ IPC và dựng xterm DOM khi người dùng chủ động mở rộng (`v-if="!isCollapsed"`), đóng lại sẽ unmount và giải phóng bộ nhớ WebGL/xterm ngay lập tức.
 * **Tab xem trực tiếp:** mỗi lượt gọi agent mở (hoặc tái dùng) một tab chỉ-xem trong Workspace, tên `🤖 codex · api-cart · vòng 2`. Nội dung là stream-json đã định dạng: lời agent, lệnh nó chạy, tệp nó sửa, kết quả. Tab tồn tại sau khi agent xong để đọc lại.
 * **Tab "Đội & CLI"** (cài đặt của SCR-09):
   * phát hiện CLI đã cài (`which` + `--version`), trạng thái đăng nhập nếu kiểm tra được;
@@ -2071,7 +2122,7 @@ Hỏi cách xử lý khi tệp đích đã tồn tại. Do sự kiện `transfer
 
 #### 1. Mục đích & Vai trò
 Bắt đầu một lượt chạy trong SCR-09: nhập yêu cầu, chọn leader và bảng vai → CLI, giới hạn.
-* **Stitch Screen Reference:** Screen ID `7f653f3f131d4d8d84dd349b1242b45b` tại Project `14914224436748087443`.
+* **Stitch Screen Reference:** Screen ID `b7f57e3b8a47470e9fe75d7dc03de5b9` tại Project `14914224436748087443`.
 
 #### 2. Wireframe Chi tiết
 ```
@@ -2100,7 +2151,7 @@ Bắt đầu một lượt chạy trong SCR-09: nhập yêu cầu, chọn leader
 ---
 
 ### MOD-22: Cổng 1 — Duyệt Thiết Kế & Kế Hoạch (Plan Gate)
-* **Stitch Screen Reference:** Screen ID `4bccdb777cf849e68f1a498e876d2ffe` tại Project `14914224436748087443`.
+* **Stitch Screen Reference:** Screen ID `367c110974104938b34279ee8cb6adb0` tại Project `14914224436748087443`.
 
 #### 1. Wireframe Chi tiết
 ```
@@ -2124,28 +2175,166 @@ Bắt đầu một lượt chạy trong SCR-09: nhập yêu cầu, chọn leader
 
 ---
 
-### MOD-23: Cổng 2 — Duyệt Merge (Merge Gate)
-* **Stitch Screen Reference:** Screen ID `602913b19f81486cbe981f14363343c3` tại Project `14914224436748087443`.
+### MOD-23: Cổng 2 — Duyệt Merge & Quản Lý Nhánh (Merge Gate)
+* **Stitch Screen Reference:** Screen ID `847c135b7b7d439da1370172111ad96d` tại Project `14914224436748087443`.
 
 #### 1. Wireframe Chi tiết
 ```
-+--------------------------------------------------------------------------+
-| ⛩ Duyệt Merge — "Giỏ hàng"  cm/7f3a/integration → feat/cart          [X] |
-+--------------------------------------------------------------------------+
-|  4 task · 23 tệp · +612 −88 · 7 vòng review · 412k token (~$3.10)          |
-|  Kiểm tra: cargo test ✓  pnpm build ✓  pnpm lint ✓                         |
-|  ▸ schema    ✓ duyệt vòng 1                                                |
-|  ▸ api-cart  ✓ duyệt vòng 3  (2 góp ý "should" chưa xử lý)                 |
-|  ▸ ui-cart   ✓ duyệt vòng 1                                                |
-|  ▸ e2e       ✓ duyệt vòng 2                                                |
-|  [Xem toàn bộ diff]  [Mở nhánh trong Terminal]                             |
-+--------------------------------------------------------------------------+
-|  [Bỏ lượt chạy]   [Giữ nhánh, tự xử lý]   [✓ Merge vào feat/cart (local)] |
-+--------------------------------------------------------------------------+
++----------------------------------------------------------------------------------------------------+
+| ⛩ Cổng 2: Duyệt Merge — "Thêm giỏ hàng có mã giảm giá"                                         [X] |
+| ⑂ cm/7f3a/integration → [be:develop] [fe:develop] [docs:main] (bọc wrap mềm, max-height 60px)   │
+| Các task đã xong trên nhánh tích hợp. Chọn cách đưa vào nhánh gốc cục bộ hoặc đẩy PR.              |
++----------------------------------------------------------------------------------------------------+
+|  [ 4 task đã merge ]  [ 23 tệp thay đổi ]  [ +612 / -88 dòng ]  [ 412k token (~$3.10) ]            |
+|                                                                                                    |
+|  Kiểm tra tích hợp:  [cargo test ✓]   [pnpm build ✓]   [pnpm lint ✓]                               |
+|                                                                                                    |
+|  Danh sách Task:                                                                                   |
+|  ▸ schema    ✓ duyệt vòng 1 — Bảng cart & coupon migration                                         |
+|  ▸ api-cart  ✓ duyệt vòng 3 — API endpoint POST /cart/apply-coupon (2 góp ý "should" đã giải quyết) |
+|  ▸ ui-cart   ✓ duyệt vòng 1 — Component Vue giỏ hàng                                               |
+|  ▸ e2e       ✓ duyệt vòng 2 — Kiểm thử luồng thanh toán E2E                                        |
+|                                                                                                    |
+|  Thao tác kiểm tra: [Xem toàn bộ diff]   [Terminal tại worktree tích hợp]                          |
++----------------------------------------------------------------------------------------------------+
+| [Bỏ lượt chạy]                                   [Tùy chọn khác ▾]  [✓ Merge vào nhánh gốc (local)] |
+|                                                  ┌───────────────────────────────────────────────┐ │
+|                                                  │ ▲ Dropdown mở hướng lên (Upward Menu):        │ │
+|                                                  │ • Push & tạo PR (mở modal MOD-31)             │ │
+|                                                  │ • Đã có PR… (gắn link PR thủ công MOD-31)     │ │
+|                                                  │ • Giữ nhánh, tự xử lý (không merge local)     │ │
+|                                                  │ ───────────────────────────────────────────── │ │
+|                                                  │ • Bỏ lượt chạy (xóa nhánh & worktree)         │ │
+|                                                  └───────────────────────────────────────────────┘ │
++----------------------------------------------------------------------------------------------------+
 ```
-#### 2. Quy tắc Tương tác
-* Nhánh gốc đã có commit mới từ lúc bắt đầu → merge thử trước; xung đột thì không merge, chuyển "Giữ nhánh" và báo các tệp xung đột.
-* Merge xong: dọn worktree + nhánh task, giữ nhánh tích hợp 7 ngày (hoặc đến khi xóa tay). Không bao giờ push.
+#### 2. Quy tắc Tương tác & Chống Vỡ Layout
+* **Header bảo vệ nút Đóng `[X]`:** Box lộ trình nhánh (`.branch-route-box`) được tách độc lập dưới tiêu đề, cho phép `flex-wrap: wrap`, giới hạn `max-height: 60px` kèm thanh cuộn mượt. Nút `[X]` có `flex-shrink: 0`, cố định góc phải và không bao giờ bị tràn ngoài màn hình khi dự án có nhiều repo.
+* **Footer thu gọn bằng Dropdown:** Hành động chính là `Merge vào nhánh gốc (local)` nổi bật bên phải và `Bỏ lượt chạy` ở bên trái. Các tác vụ đẩy Git / giữ nhánh được đưa vào menu xổ hướng lên (`.action-dropdown-menu`), tránh tình trạng 5 nút nằm ngang chen chúc làm bung footer.
+* **Xử lý xung đột:** Nhánh gốc có commit mới kể từ lúc bắt đầu → merge thử trước; xung đột thì không merge, chuyển "Giữ nhánh" và báo các tệp xung đột.
+
+---
+
+### MOD-24: Cổng 0 — Duyệt Nghiên Cứu & QA (QA Gate Modal)
+* **Stitch Screen Reference:** Screen ID `72ccf9f2a29e4334be2819330357c484` tại Project `14914224436748087443`.
+
+#### 1. Mục đích & Vai trò
+Cho phép người dùng xem xét các phát hiện ban đầu của leader về codebase (các file liên quan, kiến trúc hiện tại, các rủi ro) và trả lời các câu hỏi làm rõ (clarification questions) trước khi leader chốt thiết kế & kế hoạch.
+
+#### 2. Wireframe Chi tiết
+```
++------------------------------------------------------------------------------------+
+| ⛩ Cổng 0: Nghiên Cứu Codebase & Làm Rõ Yêu Cầu (QA Gate)                      [X] |
++------------------------------------------------------------------------------------+
+|  [Báo cáo tìm hiểu]  [Câu hỏi làm rõ (2)]                                          |
+|                                                                                    |
+|  ## Báo cáo tìm hiểu của Leader                                                    |
+|  - Cấu trúc thư mục: Phát hiện 2 repo `backend/` (Rust) và `frontend/` (Vue 3).     |
+|  - File liên quan: `src-tauri/src/cart.rs`, `src/views/CartView.vue`.              |
+|  - Rủi ro phát hiện: Chưa có bảng lưu mã giảm giá hết hạn trong SQLite.            |
+|                                                                                    |
+|  ## Câu hỏi từ Leader:                                                             |
+|  1. Mã giảm giá có áp dụng đồng thời với chương trình khuyến mãi khác không?       |
+|     Trả lời: [ Không, chỉ áp dụng 1 mã duy nhất cho mỗi đơn hàng                ] |
+|  2. Khi mã hết hạn cần hiển thị thông báo lỗi cụ thể hay chung chung?              |
+|     Trả lời: [ Báo rõ "Mã đã hết hạn sử dụng vào ngày DD/MM"                     ] |
++------------------------------------------------------------------------------------+
+| [Bỏ lượt chạy]                                    [Gửi trả lời & Sang Thiết kế →]  |
++------------------------------------------------------------------------------------+
+```
+
+---
+
+### MOD-25: Thiết Lập Lượt Chạy & Quản Lý Giới Hạn (Run Models & Limits Modal)
+* **Stitch Screen Reference:** Screen ID `6d486e8bffe44df5b8a1d172dbc6c0f4` tại Project `14914224436748087443`.
+
+#### 1. Mục đích & Vai trò
+Tùy chỉnh model AI, mức độ tư duy (effort), số lượng worker song song, ngân sách USD tối đa và ngưỡng hạn mức rate-limit cho lượt chạy hiện tại. Có thể mở bất cứ lúc nào khi lượt chạy đang tạm dừng, chờ duyệt hoặc gặp lỗi.
+
+#### 2. Wireframe Chi tiết
+```
++------------------------------------------------------------------------------------+
+| ⚙ Thiết Lập Lượt Chạy: "Thêm giỏ hàng có mã giảm giá"                          [X] |
++------------------------------------------------------------------------------------+
+|  CẤU HÌNH MODEL & EFFORT THEO VAI                                                  |
+|  Leader (Thiết kế / Review)   [ claude (Opus 4.5)                  ▼ ]  Effort [High ▼] |
+|  backend worker               [ codex (gpt-5-codex)                ▼ ]  Effort [Med  ▼] |
+|  frontend worker              [ agy (gemini-2.5-pro)               ▼ ]  Effort [Med  ▼] |
+|                                                                                    |
+|  GIỚI HẠN AN TOÀN & TIẾT KIỆM CHI PHÍ                                              |
+|  Worker chạy song song tối đa [ 2 ] worker (1-5)                                   |
+|  Thời gian tối đa mỗi lượt    [ 20 ] phút (5-600)                                  |
+|  Số vòng review tối đa        [ 3 ] vòng                                           |
+|  Ngân sách USD tối đa         [ $5.00 ]                                            |
+|  Ngưỡng tạm dừng rate-limit   [ 85 ] % hạn mức tài khoản                           |
+|                                                                                    |
+|  [x] Tự động tiếp tục khi tài khoản reset hạn mức rate-limit (+1 phút)             |
++------------------------------------------------------------------------------------+
+|                                                          [Hủy]   [Lưu thiết lập]   |
++------------------------------------------------------------------------------------+
+```
+
+---
+
+### MOD-26: Quản Lý Đội & Hồ Sơ CLI (Agent Team & Profiles Modal)
+
+#### 1. Mục đích & Vai trò
+Thiết lập danh sách các AI CLI cài trên máy (`claude`, `codex`, `agy`, `cursor-agent`, `gemini`), cấu hình model mặc định theo từng bước (viết code vs review), kiểm tra kết nối CLI (*Thử*), và lưu các Đội mẫu (Team Presets).
+
+---
+
+### MOD-27: Xem Toàn Bộ Diff Lượt Chạy / Task (Agent Diff Modal)
+
+#### 1. Mục đích & Vai trò
+Giao diện xem diff 2 bảng (side-by-side) hoặc gộp (unified) giữa nhánh tích hợp `cm/<run>/integration` so với nhánh gốc `base_branch`, hoặc diff riêng của một task cụ thể. Hỗ trợ cây tệp bên trái, tìm kiếm tệp và đánh dấu thêm/xóa màu sắc chuẩn Git.
+
+---
+
+### MOD-28: Giao Lại Task & Giao Lại Hàng Loạt (Reassign Task & Bulk Reassign Modal)
+
+#### 1. Mục đích & Vai trò
+* **Giao lại đơn lẻ (`ReassignTaskModal`):** Khi một task bị lỗi hoặc cần đổi sang agent chuyên biệt hơn, chọn CLI mới, model mới và timeout riêng cho task đó.
+* **Giao lại hàng loạt (`BulkReassignModal`):** Khi nhiều task cùng thất bại (ví dụ CLI hết quota), cho phép chọn lại CLI cho tất cả các task lỗi chỉ bằng một thao tác.
+
+---
+
+### MOD-29: Yêu Cầu Agent Sửa Lại Ngay (Task Feedback Modal)
+
+#### 1. Mục đích & Vai trò
+Cho phép người dùng can thiệp trực tiếp vào chu trình làm việc của worker: nhập góp ý/chỉ đạo ngắn (vd "Hãy đổi tên prop từ `discountCode` thành `couponCode`"), app sẽ chuyển góp ý này thành một vòng review cưỡng bức để worker làm lại trong cùng phiên.
+
+---
+
+### MOD-30: Làm Tiếp Lượt Chạy Đã Kết Thúc (Follow-up Modal)
+
+#### 1. Mục đích & Vai trò
+Khi một lượt chạy đã merge hoặc đã mở PR, người dùng có thể bấm "Làm tiếp" để nhập các yêu cầu bổ sung (ví dụ feedback từ đồng nghiệp trên PR). Leader sẽ tái sử dụng phiên cũ, giữ nguyên kiến trúc và contract để tạo batch task tiếp theo (`tiếp #n`).
+
+---
+
+### MOD-31: Push & Tạo PR / Gắn PR (Open PR & Attach PR Modal)
+* **Stitch Screen Reference:** Screen ID `2da40b878da1409dab0fc2c595663b02` tại Project `14914224436748087443`.
+
+#### 1. Mục đích & Vai trò
+* **Push & Tạo PR (`OpenPrModal`):** Tự động soạn tiêu đề và mô tả PR chất lượng cao từ các commit, task và kết quả kiểm tra mà không tốn thêm token AI; đẩy nhánh lên GitHub qua `gh pr create`.
+* **Gắn PR (`AttachPrModal`):** Gắn link PR mà lập trình viên đã tạo bằng tay vào lượt chạy để hệ thống theo dõi tiến trình và phục vụ việc xác thực (Verify PR).
+
+---
+
+### MOD-32: Push Bằng AI & Gộp Commit (AI Push & Squash Modal)
+
+#### 1. Mục đích & Vai trò
+* **Push bằng AI (`AiPushModal`):** Giao cho một agent chuyên biệt thực hiện việc rebase, tự động giải quyết xung đột mã nguồn khi nhánh gốc thay đổi, chạy lệnh kiểm tra và push lên remote.
+* **Gộp commit (`SquashRunModal`):** Gộp toàn bộ các commit nhỏ lẻ của các task trên nhánh tích hợp thành một commit duy nhất mang thông điệp chuẩn mực theo quy ước repo trước khi mở PR.
+
+---
+
+### MOD-33: Chỉnh Sửa Tiêu Đề & Mô Tả Lượt Chạy (Edit Run Modal)
+
+#### 1. Mục đích & Vai trò
+Hộp thoại nhanh cho phép chỉnh sửa lại Tiêu đề hiển thị (`title`) và Mô tả yêu cầu chi tiết (`request`) của lượt chạy hiện tại giúp việc quản lý danh sách ở thanh bên trái luôn trực quan, rõ ràng.
+
+---
 
 
 ---
