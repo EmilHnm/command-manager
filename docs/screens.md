@@ -1048,7 +1048,8 @@ Duyệt file trên máy local và trên các server SSH, rồi chuyển file gi�
 | OS hoặc Files pane local | **Terminal SSH** | Tải lên vào **cwd của terminal** (chỉ khi server báo cwd), xong thì chèn đường dẫn ở xa đã quote vào dòng lệnh. Không biết cwd → hỏi bằng MOD-15 (PromptDialog), điền sẵn thư mục mặc định của host. |
 | Files pane server A | Terminal SSH cùng server A | **Không truyền**, chỉ chèn đường dẫn ở xa vào dòng lệnh. |
 | OS hoặc Files pane local | Terminal local | Giữ hành vi hiện tại: chèn đường dẫn (`formatDroppedPath`). |
-| Files pane server | Terminal local, hoặc kéo ra ngoài OS | **Chưa hỗ trợ** (con trỏ 🚫, nhãn giải thích). Kéo ra OS để Giai đoạn 3. |
+| Files pane local | Ra ngoài cửa sổ app (trình duyệt, chat, trình quản lý tệp…) | **Chép** (kéo gốc của hệ điều hành, xem "Kéo ra ngoài" bên dưới). |
+| Files pane server | Terminal local, hoặc kéo ra ngoài OS | **Chưa hỗ trợ** (con trỏ 🚫, nhãn giải thích). Tệp trên server chưa nằm trên đĩa máy này; cần tải về thư mục tạm trước. |
 
 **Đích thả cụ thể trong Files pane:** thả lên **hàng thư mục** = vào thư mục đó; thả lên vùng trống = thư mục đang mở. Giữ chuột trên một hàng thư mục 800ms thì mở thư mục đó (spring-loaded) để thả sâu hơn.
 
@@ -1114,7 +1115,7 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
 | :--- | :--- | :--- |
 | **1. SSH terminal** | SCR-07, MOD-17/18/19, migration 011, trait `TerminalIo`, `ssh_terminal_open`, lưu mật khẩu (keyring / SQLite mã hóa), banner mất kết nối | Dùng được ngay, chưa có file. |
 | **2. Files & kéo thả** | Tab `kind: 'files'`, SCR-08, MOD-20, ngăn Transfers, `fs_*`, `transfer_*`, kéo từ OS vào, thả vào terminal SSH | Phần chính của yêu cầu kéo thả. |
-| **3. Mở rộng** | Kéo **ra** OS (`tauri-plugin-drag`, tải về thư mục tạm trước), tải về & mở tệp server, ProxyJump nhiều cấp, chạy Command/Group trên server (`command_definition.ssh_host_id`), resume tệp lớn | Đánh giá lại sau giai đoạn 2. |
+| **3. Mở rộng** | Kéo **ra** OS cho tệp trên server (tải về thư mục tạm trước; tệp local đã kéo ra được bằng `tauri-plugin-drag`), tải về & mở tệp server, ProxyJump nhiều cấp, chạy Command/Group trên server (`command_definition.ssh_host_id`), resume tệp lớn | Đánh giá lại sau giai đoạn 2. |
 
 **Trạng thái giai đoạn 2 (đã làm):**
 * Backend: `src-tauri/src/files/` (thao tác file chung cho local và SFTP, hàng đợi truyền) và `src-tauri/src/ipc/files.rs` (lệnh `fs_*`, `transfer_*`, sự kiện `files://transfer-progress | transfer-conflict | transfer-done`).
@@ -1160,7 +1161,9 @@ Sự kiện: `transfer-progress`, `transfer-conflict`, `transfer-done`.
   * Dòng tệp trong ⇅ ghi "chép tiếp từ …" (`ItemSnapshot.resumed_from`).
   * "Xóa mục đã xong" xóa luôn các `.cm-part` còn sót của lượt lỗi; server đang không kết nối thì bỏ qua (không mở đăng nhập).
   * Chỉ trong một phiên app: tắt app thì không chép tiếp được nữa.
-* **Kéo ra ngoài (bản thử):** Files pane local có mục đang chọn thì chân pane có chip "Kéo N mục ra ngoài". Chip dùng kéo HTML5 gốc của webview với `text/uri-list` (URI mã hóa từng đoạn), không cần plugin. Tệp trên server chưa hỗ trợ.
+* **Chọn nhiều bằng kéo vùng:** nhấn vào khoảng trống của danh sách, hoặc vào phần trống của một hàng (cột Kích thước/Sửa đổi, khoảng sau tên), rồi kéo để vẽ khung chọn; mọi hàng chạm khung được chọn. Nhấn vào **biểu tượng hoặc tên tệp** thì kéo chính tệp đó (như trước). Giữ Ctrl/Shift/Cmd để cộng thêm vào vùng đã chọn; `Esc` hủy khung; kéo ra mép trên/dưới thì danh sách tự cuộn. Di chuyển dưới 4px vẫn tính là click đơn. Dùng được cả với Files pane trên server.
+* **Kéo ra ngoài ứng dụng:** kéo tệp (hoặc nhiều tệp đang chọn) của Files pane **local** ra khỏi cửa sổ app thì chuyển sang kéo gốc của hệ điều hành (`tauri-plugin-drag`, quyền `drag:default`), thả vào trình duyệt, chat, trình quản lý tệp… sẽ **chép** tệp. Kéo trong app vẫn dùng pointer events như trên; hình kéo là thẻ tệp kèm số lượng. Tệp trên server chưa hỗ trợ. Chip "Kéo N mục ra ngoài" ở chân pane vẫn còn như đường dự phòng (kéo HTML5 gốc, `text/uri-list` mã hóa từng đoạn).
+  * Giới hạn đã biết: trên Linux plugin ghép `file://` + đường dẫn **không mã hóa phần trăm**, nên tên tệp chứa `%`, `#` hay `?` có thể bị app đích đọc sai; dùng chip làm đường dự phòng cho các tên đó. Trên Wayland, việc bắt đầu kéo gốc phụ thuộc vào mutter/GTK nhận được lần nhấn chuột gần nhất.
 * Chưa làm: template chạy trên server, nhập `ProxyJump` từ `~/.ssh/config` thành jump host.
 
 **Bổ sung để hoàn thiện giai đoạn 2:**

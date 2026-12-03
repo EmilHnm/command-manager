@@ -45,6 +45,7 @@ mod desktop {
                 Some(vec![app::autostart::AUTOSTART_ARG]),
             ))
             .plugin(tauri_plugin_clipboard_manager::init())
+            .plugin(tauri_plugin_drag::init())
             .setup(|app| {
                 let show_item =
                     MenuItem::with_id(app, "show", "Mở Command Manager", true, None::<&str>)?;

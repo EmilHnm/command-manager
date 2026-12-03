@@ -4,6 +4,7 @@ import { sameLocation } from '@/types/files';
 import { ipcClient } from '@/ipc/client';
 import { formatDroppedPaths, hasControlCharacters } from './useTerminalDrop';
 import { useTransfers } from './useTransfers';
+import { isOutsideWindow, startNativeDrag } from './nativeDrag';
 
 /**
  * Dragging files between Files panes and onto terminals, and dropping
@@ -11,7 +12,9 @@ import { useTransfers } from './useTransfers';
  *
  * In-app drags use pointer events, like tab drags: with Tauri's native
  * drop handling on (needed to receive files from the OS), HTML5 drag and
- * drop does not fire inside the webview on Windows.
+ * drop does not fire inside the webview on Windows. When a drag of local
+ * files leaves the window it is handed to the OS (see nativeDrag.ts), so the
+ * files can be dropped into other applications.
  *
  * Targets are found with `elementsFromPoint`: a Files pane marks itself
  * with `data-files-pane-id` (folder rows with `data-drop-dir`), a terminal
@@ -205,8 +208,29 @@ const endDrag = () => {
   window.removeEventListener('pointermove', onMove, true);
   window.removeEventListener('pointerup', onUp, true);
   window.removeEventListener('keydown', onKey, true);
+  document.removeEventListener('mouseleave', onLeave);
   drag.value = null;
 };
+
+/**
+ * The pointer left the window with files held: let the OS carry them from
+ * here. Only local files can go (a server's files are not on this disk), and
+ * only once the drag is under way, so a click that slips out of the window
+ * does not start one.
+ */
+const handOffToOs = () => {
+  const state = drag.value;
+  if (!state?.dragging || state.location.kind !== 'local') return;
+  const paths = state.entries.map((entry) => entry.path);
+  endDrag();
+  void startNativeDrag(paths).catch((error) =>
+    useTransfers().notify(`Không thể kéo ra ngoài ứng dụng: ${errorText(error)}`, 'error')
+  );
+};
+
+function onLeave() {
+  handOffToOs();
+}
 
 function onMove(event: PointerEvent) {
   const state = drag.value;
@@ -215,6 +239,10 @@ function onMove(event: PointerEvent) {
     return;
   }
   state.dragging = true;
+  if (isOutsideWindow(event.clientX, event.clientY)) {
+    handOffToOs();
+    return;
+  }
   state.x = event.clientX;
   state.y = event.clientY;
   state.move = event.shiftKey;
@@ -284,6 +312,7 @@ export function useFileDrag() {
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onUp, true);
     window.addEventListener('keydown', onKey, true);
+    document.addEventListener('mouseleave', onLeave);
   };
 
   /**

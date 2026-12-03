@@ -76,7 +76,14 @@
     </div>
 
     <!-- Listing -->
-    <div class="files-list custom-scrollbar" @pointerdown.self="clearSelection" @click.self="clearSelection">
+    <div
+      ref="listEl"
+      class="files-list custom-scrollbar"
+      @pointerdown.self="beginBand($event)"
+      @click.self="onListClick"
+    >
+      <!-- Drag-to-select rectangle -->
+      <div v-if="bandBox" class="files-band" :style="{ ...bandBox, borderColor: accent }" />
       <div v-if="error" class="files-state files-error">
         <AlertTriangle :size="16" />
         <span>{{ error }}</span>
@@ -93,6 +100,7 @@
       <div
         v-for="(entry, index) in sorted"
         :key="entry.path"
+        :data-path="entry.path"
         class="files-row"
         :class="{
           selected: selected.has(entry.path),
@@ -148,7 +156,13 @@
       <span class="ff-spacer" />
       <span v-if="isDropTarget && dropInvalid" class="ff-drop-warn">{{ dropInvalid }}</span>
       <span v-else-if="isDropTarget" class="ff-drop-hint">Thả vào {{ dropTargetDir || path }}</span>
-      <span v-else class="ff-hint">Kéo sang Files pane khác để chép · giữ Shift để di chuyển</span>
+      <span
+        v-else
+        class="ff-hint"
+        title="Kéo vùng trống để chọn nhiều · Kéo tên tệp sang Files pane khác để chép (giữ Shift để di chuyển) · Kéo tệp local ra ngoài cửa sổ để thả vào ứng dụng khác"
+      >
+        Kéo vùng trống để chọn nhiều · kéo tệp ra ngoài để thả vào ứng dụng khác
+      </span>
     </div>
 
     <!-- App context menu (the webview's own menu is blocked app-wide) -->
@@ -261,6 +275,13 @@ import type { FileLocation, FsEntry } from '@/types/files';
 import { formatBytes, sameLocation } from '@/types/files';
 import { useFileDrag } from '@/composables/useFileDrag';
 import { useTransfers } from '@/composables/useTransfers';
+import {
+  bandSelection,
+  edgeScrollStep,
+  exceedsThreshold,
+  rowsInBand,
+  type RowBox,
+} from '@/composables/marqueeSelection';
 import PromptDialog from '@/components/dialogs/PromptDialog.vue';
 import { keyLabel, useKeyCommand } from '@/keybindings/dispatcher';
 import ConfirmDialog from '@/components/dialogs/ConfirmDialog.vue';
@@ -287,6 +308,7 @@ const { drag, osDrag, registerPane, startDrag } = useFileDrag();
 const { finishedTick, lastFinished, notify } = useTransfers();
 
 const rootEl = ref<HTMLElement | null>(null);
+const listEl = ref<HTMLElement | null>(null);
 const pathInput = ref<HTMLInputElement | null>(null);
 const renameInput = ref<HTMLInputElement[] | HTMLInputElement | null>(null);
 
@@ -459,7 +481,16 @@ const handleRowPointerDown = (event: PointerEvent, entry: FsEntry, index: number
     anchorIndex.value = index;
   }
   selected.value = next;
-  if (event.shiftKey || event.ctrlKey || event.metaKey || renamingPath.value) return;
+  if (renamingPath.value) return;
+  // The file's own icon/name drags the file; the blank part of the row
+  // (size and date columns, space after the name) draws a selection band, as
+  // in a desktop file manager. A plain click without moving just selects.
+  const onLabel = Boolean((event.target as HTMLElement).closest('.fr-name-text, .fr-name > svg'));
+  if (!onLabel) {
+    beginBand(event, true);
+    return;
+  }
+  if (event.shiftKey || event.ctrlKey || event.metaKey) return;
   startDrag(
     event,
     props.location,
@@ -470,6 +501,143 @@ const handleRowPointerDown = (event: PointerEvent, entry: FsEntry, index: number
       size: item.size,
     }))
   );
+};
+
+// ---- Drag-to-select ---------------------------------------------------------
+// Coordinates are kept in the list's scrolled content space, so the band stays
+// anchored to the rows it started on while the list scrolls under the pointer.
+const band = ref<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+const bandBox = computed(() => {
+  const b = band.value;
+  if (!b) return null;
+  return {
+    left: `${Math.min(b.x1, b.x2)}px`,
+    top: `${Math.min(b.y1, b.y2)}px`,
+    width: `${Math.abs(b.x2 - b.x1)}px`,
+    height: `${Math.abs(b.y2 - b.y1)}px`,
+  };
+});
+
+let bandStart: { x: number; y: number; clientX: number; clientY: number } | null = null;
+let bandPointer = { x: 0, y: 0 };
+let bandBefore = new Set<string>();
+let bandAdditive = false;
+let bandFrame: number | undefined;
+let suppressListClick = false;
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+const rowBoxes = (): RowBox[] =>
+  [...(listEl.value?.querySelectorAll<HTMLElement>('.files-row') ?? [])].map((row) => ({
+    key: row.dataset.path ?? '',
+    top: row.offsetTop,
+    bottom: row.offsetTop + row.offsetHeight,
+  }));
+
+const updateBand = () => {
+  const list = listEl.value;
+  if (!list || !bandStart) return;
+  const rect = list.getBoundingClientRect();
+  const x = clamp(bandPointer.x - rect.left + list.scrollLeft, 0, list.scrollWidth);
+  const y = clamp(bandPointer.y - rect.top + list.scrollTop, 0, list.scrollHeight);
+  band.value = { x1: bandStart.x, y1: bandStart.y, x2: x, y2: y };
+  const hit = rowsInBand(rowBoxes(), bandStart.y, y);
+  selected.value = bandSelection(hit, bandBefore, bandAdditive);
+  const first = hit[0];
+  anchorIndex.value = first ? sorted.value.findIndex((entry) => entry.path === first) : null;
+};
+
+const scrollBandTick = () => {
+  bandFrame = undefined;
+  const list = listEl.value;
+  if (!band.value || !list) return;
+  const rect = list.getBoundingClientRect();
+  const step = edgeScrollStep(bandPointer.y, rect.top, rect.bottom);
+  if (step !== 0) {
+    list.scrollTop += step;
+    updateBand();
+  }
+  bandFrame = requestAnimationFrame(scrollBandTick);
+};
+
+const endBand = (restore: boolean) => {
+  window.removeEventListener('pointermove', onBandMove, true);
+  window.removeEventListener('pointerup', onBandUp, true);
+  window.removeEventListener('pointercancel', onBandCancel, true);
+  window.removeEventListener('keydown', onBandKey, true);
+  if (bandFrame !== undefined) cancelAnimationFrame(bandFrame);
+  bandFrame = undefined;
+  if (restore) selected.value = bandBefore;
+  band.value = null;
+  bandStart = null;
+};
+
+function onBandMove(event: PointerEvent) {
+  if (!bandStart) return;
+  bandPointer = { x: event.clientX, y: event.clientY };
+  if (!band.value) {
+    // Not a band yet: a press that has not moved far is still a click.
+    if (!exceedsThreshold(event.clientX - bandStart.clientX, event.clientY - bandStart.clientY)) return;
+    menu.value = null;
+    bandFrame = requestAnimationFrame(scrollBandTick);
+  }
+  updateBand();
+}
+
+function onBandUp() {
+  const wasBand = band.value !== null;
+  endBand(false);
+  if (wasBand) {
+    // The click that follows the release must not clear what the band chose.
+    suppressListClick = true;
+    window.setTimeout(() => {
+      suppressListClick = false;
+    }, 0);
+  }
+}
+
+function onBandCancel() {
+  endBand(true);
+}
+
+function onBandKey(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !band.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  endBand(true);
+}
+
+/**
+ * Press on empty space (or on the blank part of a row) arms a band; it only
+ * shows once the pointer moves. Ctrl/Shift/Meta adds to the selection.
+ */
+const beginBand = (event: PointerEvent, fromRow = false) => {
+  const list = listEl.value;
+  if (!list || event.button !== 0) return;
+  rootEl.value?.focus({ preventScroll: true });
+  menu.value = null;
+  bandAdditive = event.ctrlKey || event.metaKey || event.shiftKey;
+  // Pressing empty space deselects, as it always did; a row press has
+  // already put its own selection in place.
+  if (!fromRow && !bandAdditive) clearSelection();
+  bandBefore = new Set(selected.value);
+  const rect = list.getBoundingClientRect();
+  bandStart = {
+    x: event.clientX - rect.left + list.scrollLeft,
+    y: event.clientY - rect.top + list.scrollTop,
+    clientX: event.clientX,
+    clientY: event.clientY,
+  };
+  bandPointer = { x: event.clientX, y: event.clientY };
+  window.addEventListener('pointermove', onBandMove, true);
+  window.addEventListener('pointerup', onBandUp, true);
+  window.addEventListener('pointercancel', onBandCancel, true);
+  window.addEventListener('keydown', onBandKey, true);
+};
+
+const onListClick = () => {
+  if (suppressListClick) return;
+  clearSelection();
 };
 
 const openEntry = (entry: FsEntry) => {
@@ -695,6 +863,7 @@ onMounted(async () => {
 onUnmounted(() => {
   unregister?.();
   window.removeEventListener('pointerdown', closeMenu);
+  endBand(false);
 });
 
 const formatTime = (secs?: number | null) => {
@@ -886,6 +1055,19 @@ defineExpose({ reload, focus: () => rootEl.value?.focus() });
   min-height: 0;
   overflow-y: auto;
   padding: 2px 0;
+  /* Positioned so rows' offsetTop and the selection band share one space. */
+  position: relative;
+  user-select: none;
+}
+
+.files-band {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  box-sizing: border-box;
+  border: 1px solid #744791;
+  background: rgba(116, 71, 145, 0.2);
+  border-radius: 2px;
 }
 
 .files-row {
