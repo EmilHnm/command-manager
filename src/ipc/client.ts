@@ -385,10 +385,13 @@ function encodeBase64(value: string) {
   return btoa(binary);
 }
 
-function decodeBase64(value: string) {
+function base64ToBytes(value: string) {
   const binary = atob(value);
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+function decodeBase64(value: string) {
+  return new TextDecoder().decode(base64ToBytes(value));
 }
 
 async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -1581,9 +1584,23 @@ export const ipcClient = {
       return () => mockPtyDataListeners.delete(callback);
     }
     const { listen } = await import('@tauri-apps/api/event');
+    // The backend cuts the PTY stream at read/coalesce boundaries, which can
+    // fall inside a multi-byte character (agy draws rules of `─`, 3 bytes
+    // each). A fresh decoder per chunk turned both halves into U+FFFD, the
+    // line overflowed the terminal width and wrapped, which looked like
+    // repeated lines. One streaming decoder per terminal keeps the split
+    // bytes for the next chunk.
+    const decoders = new Map<string, TextDecoder>();
     return listen<{ run_event_id: string; b64: string }>(IPC_EVENTS.PTY_DATA, (event) => {
-      const commandId = runEventToCommand.get(event.payload.run_event_id);
-      if (commandId !== undefined) callback(commandId, decodeBase64(event.payload.b64));
+      const id = event.payload.run_event_id;
+      const commandId = runEventToCommand.get(id);
+      if (commandId === undefined) return;
+      let decoder = decoders.get(id);
+      if (!decoder) {
+        decoder = new TextDecoder();
+        decoders.set(id, decoder);
+      }
+      callback(commandId, decoder.decode(base64ToBytes(event.payload.b64), { stream: true }));
     });
   },
 
