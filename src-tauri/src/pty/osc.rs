@@ -258,6 +258,24 @@ impl ShellTracker {
             }
         }
     }
+
+    /// The terminal's output ended (tab closed, process stopped, shell exited).
+    /// A command that had started but never reported its end would otherwise be
+    /// lost; keep it, without an exit code.
+    pub fn finish(&mut self) {
+        if !self.command_started {
+            return;
+        }
+        self.command_started = false;
+        if let Some(command_line) = self.pending_command.take() {
+            (self.on_record)(ShellHistoryRecord {
+                command_line,
+                shell_kind: self.shell_kind.clone(),
+                cwd: self.cwd.clone(),
+                exit_code: None,
+            });
+        }
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +376,37 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].command_line, "& {\n  Write-Output ok\n}");
         assert_eq!(records[0].exit_code, Some(0));
+    }
+
+    #[test]
+    fn keeps_a_command_that_was_still_running_when_the_terminal_closed() {
+        let records = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let output = records.clone();
+        let mut tracker = ShellTracker::new("nonce".into(), "bash".into(), move |record| {
+            output.lock().unwrap().push(record);
+        });
+        tracker.feed(&frame("E;npm\\x20run\\x20dev;nonce"));
+        tracker.feed(&frame("C"));
+        tracker.finish();
+        tracker.finish();
+        let records = records.lock().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].command_line, "npm run dev");
+        assert_eq!(records[0].exit_code, None);
+    }
+
+    #[test]
+    fn closing_at_the_prompt_records_nothing() {
+        let records = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let output = records.clone();
+        let mut tracker = ShellTracker::new("nonce".into(), "bash".into(), move |record| {
+            output.lock().unwrap().push(record);
+        });
+        tracker.feed(&frame("E;ls;nonce"));
+        tracker.feed(&frame("C"));
+        tracker.feed(&frame("D;0"));
+        tracker.finish();
+        assert_eq!(records.lock().unwrap().len(), 1);
     }
 
     #[test]

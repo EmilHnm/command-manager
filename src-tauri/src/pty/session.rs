@@ -478,6 +478,9 @@ pub fn pump_reader_with_tracker(
             Err(_) => break,
         }
     }
+    if let Some(tracker) = tracker.as_mut() {
+        tracker.finish();
+    }
 }
 
 #[cfg(test)]
