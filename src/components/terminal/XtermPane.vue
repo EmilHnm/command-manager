@@ -76,7 +76,8 @@
       @keydown="handleTerminalKeydown"
       @contextmenu.prevent.stop="openTerminalContextMenu"
     >
-      <div v-if="suggestionText" class="ghost-suggestion" :style="[suggestionPosition, ghostFontStyle]" aria-hidden="true">{{ suggestionText }}</div>
+      <div v-if="suggestionText" class="ghost-suggestion" :style="[suggestionPosition, ghostFontStyle]" aria-hidden="true">{{ suggestionFirstLine }}</div>
+      <div v-if="suggestionRest" class="ghost-suggestion ghost-suggestion-rest" :style="[suggestionRestPosition, ghostFontStyle]" aria-hidden="true">{{ suggestionRest }}</div>
       <div v-if="suggestionPopup" class="suggestion-popup" :style="popupPosition">
         <button
           v-for="item in suggestionItems"
@@ -590,6 +591,12 @@ useKeyCommand('terminal.acceptSuggestWord', () => {
 });
 const suggestionItems = ref<CommandHistory[]>([]);
 const suggestionIndex = ref(0);
+// A recalled command may span several lines (`\` continuations, heredocs):
+// the first continues at the cursor, the rest start at column 0 of the rows
+// below, like the shell draws them.
+const suggestionFirstLine = computed(() => suggestionText.value.split('\n')[0]);
+const suggestionRest = computed(() => suggestionText.value.split('\n').slice(1).join('\n'));
+const suggestionRestPosition = ref<{ left: string; top: string; lineHeight?: string; maxWidth?: string }>({ left: '0px', top: '0px' });
 const suggestionPosition = ref<{ left: string; top: string; height?: string; lineHeight?: string; maxWidth?: string }>({ left: '18px', top: '12px' });
 const popupPosition = ref({ left: '14px', top: '12px' });
 let promptMarker: ReturnType<Terminal['registerMarker']> | undefined;
@@ -1229,7 +1236,7 @@ const replaceCurrentInput = (replacement: string, currentOverride?: string) => {
   const erase = '\x7f'.repeat(Array.from(current).length);
   historyNavigationSent = replacement;
   if (props.historyLevel === 2) inputShadow = replacement;
-  void sendInput(props.commandId, `${erase}${replacement}`, props.runEventId);
+  void sendInput(props.commandId, `${erase}${asEditableInput(replacement)}`, props.runEventId);
   suggestionText.value = '';
   suggestionPopup.value = false;
 };
@@ -1420,8 +1427,23 @@ const updateSuggestionPosition = () => {
       maxWidth: `${Math.max(0, term.cols - activeBuffer.cursorX) * cellWidth}px`,
     };
   }
+  suggestionRestPosition.value = {
+    left: `${screenRect.left - containerRect.left}px`,
+    top: `${top + cellHeight}px`,
+    lineHeight: `${cellHeight}px`,
+    maxWidth: `${term.cols * cellWidth}px`,
+  };
   popupPosition.value = { left: `${left}px`, top: `${top}px` };
 };
+
+// Newlines typed into a shell are Enter presses: the earlier lines of a
+// multi-line command would be committed as continuation lines and could no
+// longer be edited. Sent as a bracketed paste (when the shell asked for it)
+// the whole text lands in the editing buffer, every line still editable.
+const asEditableInput = (text: string) =>
+  /[\r\n]/.test(text) && term?.modes.bracketedPasteMode
+    ? `\x1b[200~${text}\x1b[201~`
+    : text;
 
 const acceptSuggestion = (commandLine: string) => {
   const current = currentInput();
@@ -1430,7 +1452,7 @@ const acceptSuggestion = (commandLine: string) => {
     : `\x7f`.repeat(Array.from(current).length) + commandLine;
   if (!remainder) return;
   if (props.historyLevel === 2) inputShadow = commandLine;
-  void sendInput(props.commandId, remainder, props.runEventId);
+  void sendInput(props.commandId, asEditableInput(remainder), props.runEventId);
   suggestionText.value = '';
   suggestionPopup.value = false;
   resetGhostCycle();
@@ -1644,6 +1666,10 @@ defineExpose({
   overflow: hidden;
   display: flex;
   align-items: center;
+}
+
+.ghost-suggestion-rest {
+  display: block;
 }
 
 .suggestion-popup {
