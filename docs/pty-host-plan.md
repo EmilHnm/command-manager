@@ -88,3 +88,11 @@ Trạng thái: **bản nháp chờ duyệt** — chưa có code.
 2. **Phạm vi nền tảng đợt đầu:** Linux trước (khuyến nghị), hay Linux + Windows cùng lúc?
 3. **SSH tích hợp (russh):** chưa giữ qua khởi động lại ở đợt đầu (khuyến nghị), hay đưa vào host ngay?
 4. **Định dạng khung:** JSON (dễ gỡ lỗi) hay nhị phân postcard (nhanh hơn)? Khuyến nghị: nhị phân cho luồng byte, JSON cho điều khiển.
+
+## Đóng gói
+
+- `cm-pty-host` được đóng gói như sidecar Tauri (`bundle.externalBin`), khai báo trong `src-tauri/tauri.sidecar.conf.json` và chỉ được nạp bởi `pnpm tauri:build` (qua `--config`). Cấu hình chính không có externalBin để `cargo check/clippy/test --features desktop` chạy được trên bản checkout mới (tauri-build bắt buộc file sidecar phải tồn tại và còn sao chép nó đè lên `target/<profile>/cm-pty-host`).
+- `scripts/build-pty-host.mjs [--release]` build host và chép vào `src-tauri/binaries/cm-pty-host-<triple>[.exe]` (git-ignore). `tauri:build` gọi bản `--release`, `tauri:dev` gọi bản debug (dev tìm host ở `target/debug/`).
+- Bản cài: `usr/bin/command-manager` và `usr/bin/cm-pty-host` cạnh nhau, khớp `find_host_binary_from`.
+- `Cargo.toml` cần `default-run = "command-manager"`, nếu không Tauri không xác định được binary chính khi có thêm bin thứ hai.
+- Windows: chưa kiểm thử (script và cấu hình xử lý `.exe`; Tauri tự thêm `.exe`).
