@@ -313,6 +313,9 @@ onMounted(async () => {
   await fetchGroups();
   selectedGroupId.value ??= groups.value[0]?.id;
   workspaceReady.value = true;
+  // Rebuild the layout of terminals that survived an app restart first, so a
+  // route-requested tab lands in it (and dedupes by command id).
+  await dockHostRef.value?.restoreLayout();
   await openRequestedCommand();
 });
 
