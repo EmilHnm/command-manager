@@ -8,7 +8,7 @@ use crate::clock;
 use crate::db::repos::ssh_hosts::{self, SshHost, SshHostInput};
 use crate::error::{Error, Result};
 use crate::process::manager::Live;
-use crate::process::spawn;
+use crate::process::backend::{SpawnKind, SpawnRequest};
 use crate::ssh::client::{self, Stage};
 use crate::ssh::config::{self, ConfigHost};
 use crate::ssh::known_hosts::{home_dir, KnownHosts};
@@ -980,20 +980,25 @@ pub(crate) async fn launch_remote_command(
 
     if host.use_system_ssh {
         let argv = system_ssh_argv(app, host, Some(&line))?;
-        let spawned = spawn::spawn_argv(
-            &argv,
-            cols,
-            rows,
-            buffer,
-            run_event_id,
-            state.ipc.clone(),
-            on_exit,
-        )
+        let spawned = state
+            .backend
+            .spawn(
+                SpawnRequest {
+                    kind: SpawnKind::Argv { argv },
+                    cols,
+                    rows,
+                    buffer_bytes: buffer,
+                    run_event_id,
+                },
+                state.ipc.clone(),
+                Box::new(on_exit),
+                None,
+            )
         .map_err(|error| Error::msg(format!("Không chạy được lệnh ssh: {error}")))?;
         return Ok(RemoteLaunch {
             pid: spawned.pid,
             pty: spawned.pty,
-            killer: Some(spawned.killer),
+            killer: spawned.killer,
         });
     }
 
@@ -1028,14 +1033,16 @@ fn open_system_ssh(app: &AppHandle, host: SshHost, cols: u16, rows: u16) -> Resu
     state.processes.reserve(&run_event_id);
     let exit_app = app.clone();
     let exit_ids = (run_event_id.clone(), command_id.clone(), session_id.clone());
-    let spawned = spawn::spawn_argv(
-        &argv,
-        cols,
-        rows,
-        buffer_bytes(&state),
-        run_event_id.clone(),
+    let spawned = state.backend.spawn(
+        SpawnRequest {
+            kind: SpawnKind::Argv { argv },
+            cols,
+            rows,
+            buffer_bytes: buffer_bytes(&state),
+            run_event_id: run_event_id.clone(),
+        },
         state.ipc.clone(),
-        move |code| {
+        Box::new(move |code| {
             let (run_event_id, command_id, session_id) = exit_ids;
             exit_app.state::<AppState>().processes.remove(&run_event_id);
             let status = match code {
@@ -1049,7 +1056,8 @@ fn open_system_ssh(app: &AppHandle, host: SshHost, cols: u16, rows: u16) -> Resu
                 status,
                 code,
             );
-        },
+        }),
+        None,
     );
     let spawned = match spawned {
         Ok(spawned) => spawned,
