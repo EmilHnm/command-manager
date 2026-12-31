@@ -3,6 +3,7 @@ pub mod commands;
 pub mod events;
 pub mod files;
 pub mod keychain;
+pub mod pty_host;
 pub mod ssh;
 
 use crate::db::Db;
@@ -13,4 +14,5 @@ pub struct AppState {
     pub db: Db,
     pub processes: ProcessManager,
     pub ipc: IpcPipe,
+    pub backend: std::sync::Arc<dyn crate::process::backend::TerminalBackend>,
 }

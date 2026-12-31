@@ -35,7 +35,11 @@
       :visible="showCloseConfirm"
       :active-processes="activeProcesses"
       :loading="isShuttingDown"
+      :host-active="ptyHostActive"
+      :error="quitError"
       @confirm="confirmClose"
+      @keep-terminals="confirmKeepTerminals"
+      @restart-keep="confirmRestartKeepTerminals"
       @cancel="cancelClose"
       @hide-tray="handleHideToTray"
     />
@@ -136,6 +140,10 @@ const {
   requestClose,
   cancelClose,
   confirmClose,
+  ptyHostActive,
+  quitError,
+  confirmKeepTerminals,
+  confirmRestartKeepTerminals,
   forceExitApp,
   showSingleInstanceAlert,
   initLifecycleListener,

@@ -10,7 +10,8 @@ use crate::error::{Error, Result};
 use crate::ipc::events;
 use crate::keybindings::{self, KeybindingOverride};
 use crate::process::manager::{Live, LiveSnapshot};
-use crate::process::{shutdown, spawn};
+use crate::process::backend::{SpawnKind, SpawnRequest};
+use crate::process::shutdown;
 use crate::template;
 use base64::Engine;
 use serde::Serialize;
@@ -403,21 +404,27 @@ pub fn template_run(
         );
     };
     state.processes.reserve(&run_event_id);
-    let spawned = match if let Some(argv) = rendered.argv.as_ref() {
-        spawn::spawn_argv(argv, 100, 30, buf_bytes, run_event_id.clone(), ipc, on_exit)
+    let kind = if let Some(argv) = rendered.argv.as_ref() {
+        SpawnKind::Argv { argv: argv.clone() }
     } else {
-        spawn::spawn(
-            true,
-            &rendered.command_line,
-            None,
-            100,
-            30,
-            buf_bytes,
-            run_event_id.clone(),
-            ipc,
-            on_exit,
-        )
-    } {
+        SpawnKind::Command {
+            is_shell: true,
+            execution_string: rendered.command_line.clone(),
+            shell_kind: None,
+        }
+    };
+    let spawned = match state.backend.spawn(
+        SpawnRequest {
+            kind,
+            cols: 100,
+            rows: 30,
+            buffer_bytes: buf_bytes,
+            run_event_id: run_event_id.clone(),
+        },
+        ipc,
+        Box::new(on_exit),
+        None,
+    ) {
         Ok(spawned) => spawned,
         Err(error) => {
             state.processes.cancel(&run_event_id);
@@ -438,8 +445,7 @@ pub fn template_run(
     {
         Ok(started) => started,
         Err(error) => {
-            let mut killer = spawned.killer;
-            let _ = killer.kill();
+            kill_spawned(spawned.killer, &spawned.pty);
             state.processes.cancel(&run_event_id);
             return Err(error);
         }
@@ -485,6 +491,28 @@ pub fn template_run(
         shell_kind: spawned.shell_kind.clone(),
         history_level: spawned.history_level,
     })
+}
+
+#[cfg(test)]
+mod launched_tests {
+    use super::Launched;
+    use crate::process::backend::fake::FakeTerminal;
+    use std::sync::atomic::Ordering;
+    use std::sync::Arc;
+
+    #[test]
+    fn kill_without_killer_stops_the_terminal() {
+        let terminal = Arc::new(FakeTerminal::default());
+        let launched = Launched {
+            pid: 1,
+            pty: terminal.clone(),
+            shell_kind: "fake".into(),
+            history_level: 0,
+            killer: None,
+        };
+        launched.kill();
+        assert_eq!(terminal.stops.load(Ordering::SeqCst), 1);
+    }
 }
 
 #[cfg(test)]
@@ -865,17 +893,26 @@ struct Launched {
     killer: Option<Box<dyn portable_pty::ChildKiller + Send + Sync>>,
 }
 
+/// Kills a terminal through its child handle; a terminal without one (hosted
+/// or remote) is asked to stop itself.
+fn kill_spawned(
+    killer: Option<Box<dyn portable_pty::ChildKiller + Send + Sync>>,
+    pty: &std::sync::Arc<dyn crate::pty::terminal_io::TerminalIo>,
+) {
+    match killer {
+        Some(mut killer) => {
+            let _ = killer.kill();
+        }
+        None => {
+            pty.stop(true);
+        }
+    }
+}
+
 impl Launched {
     /// Undoes a launch whose bookkeeping failed.
     fn kill(self) {
-        match self.killer {
-            Some(mut killer) => {
-                let _ = killer.kill();
-            }
-            None => {
-                self.pty.stop(true);
-            }
-        }
+        kill_spawned(self.killer, &self.pty);
     }
 }
 
@@ -924,23 +961,28 @@ fn launch(
             killer: remote.killer,
         });
     }
-    let spawned = spawn::spawn(
-        cmd.is_shell,
-        &cmd.execution_string,
-        cmd.shell_kind.as_deref(),
-        cols,
-        rows,
-        buffer,
-        run_event_id,
+    let spawned = app.state::<AppState>().backend.spawn(
+        SpawnRequest {
+            kind: SpawnKind::Command {
+                is_shell: cmd.is_shell,
+                execution_string: cmd.execution_string.clone(),
+                shell_kind: cmd.shell_kind.clone(),
+            },
+            cols,
+            rows,
+            buffer_bytes: buffer,
+            run_event_id,
+        },
         ipc,
-        on_exit,
+        Box::new(on_exit),
+        None,
     )?;
     Ok(Launched {
         pid: spawned.pid,
         pty: spawned.pty,
         shell_kind: spawned.shell_kind,
         history_level: spawned.history_level,
-        killer: Some(spawned.killer),
+        killer: spawned.killer,
     })
 }
 
@@ -1391,6 +1433,35 @@ fn command_run_blocking(
     })
 }
 
+/// Stores the commands a shell reports through its integration (OSC 633) in
+/// the history. Shared by terminals started here and terminals adopted from
+/// the PTY host after a restart.
+pub(crate) fn shell_history_sink(
+    app: AppHandle,
+) -> impl FnMut(crate::pty::osc::ShellHistoryRecord) + Send + 'static {
+    move |record| {
+        let state = app.state::<AppState>();
+        let at = clock::now_unix();
+        let record_id = state.db.write(|c| {
+            let id = history::record(
+                c,
+                &record.command_line,
+                &record.shell_kind,
+                record.cwd.as_deref(),
+                "shell",
+                &at,
+            )?;
+            history::finish(c, &id, record.exit_code, &at)?;
+            Ok(id)
+        });
+        if let Ok(id) = record_id {
+            if !id.is_empty() {
+                let _ = app.emit(events::HISTORY_ADDED, serde_json::json!({ "id": id }));
+            }
+        }
+    }
+}
+
 /// Open an interactive shell that is not persisted as a saved command or run
 /// history event. It still uses the same in-memory process manager and PTY
 /// stream as command-backed terminals, so input, resize, reattach, and stop
@@ -1455,17 +1526,21 @@ fn terminal_open_sync(
     let command_id2 = command_id.clone();
     let session_id2 = session_id.clone();
     state.processes.reserve(&run_event_id);
-    let spawned = match spawn::spawn_interactive(
-        100,
-        30,
-        buf_bytes,
-        run_event_id.clone(),
+    let spawned = match state.backend.spawn(
+        SpawnRequest {
+            kind: SpawnKind::Interactive {
+                integration_root: integration_root.map(|p| p.to_string_lossy().into_owned()),
+                preferred_shell,
+                load_powershell_profile,
+                cwd: cwd.map(|p| p.to_string_lossy().into_owned()),
+            },
+            cols: 100,
+            rows: 30,
+            buffer_bytes: buf_bytes,
+            run_event_id: run_event_id.clone(),
+        },
         ipc,
-        integration_root,
-        preferred_shell,
-        load_powershell_profile,
-        cwd,
-        move |code| {
+        Box::new(move |code| {
             let state = app2.state::<AppState>();
             state.processes.remove(&run_event_id2);
             let status = match code {
@@ -1484,31 +1559,8 @@ fn terminal_open_sync(
                     pid: None,
                 },
             );
-        },
-        {
-            let app = app.clone();
-            move |record| {
-                let state = app.state::<AppState>();
-                let at = clock::now_unix();
-                let record_id = state.db.write(|c| {
-                    let id = history::record(
-                        c,
-                        &record.command_line,
-                        &record.shell_kind,
-                        record.cwd.as_deref(),
-                        "shell",
-                        &at,
-                    )?;
-                    history::finish(c, &id, record.exit_code, &at)?;
-                    Ok(id)
-                });
-                if let Ok(id) = record_id {
-                    if !id.is_empty() {
-                        let _ = app.emit(events::HISTORY_ADDED, serde_json::json!({ "id": id }));
-                    }
-                }
-            }
-        },
+        }),
+        Some(Box::new(shell_history_sink(app.clone()))),
     ) {
         Ok(spawned) => spawned,
         Err(error) => {

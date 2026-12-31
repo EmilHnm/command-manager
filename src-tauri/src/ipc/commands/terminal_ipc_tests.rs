@@ -41,6 +41,7 @@ fn frontend_snake_case_payload_executes_input_through_tauri() {
             db: crate::db::Db::open(dir.path().join("test.db")).unwrap(),
             processes,
             ipc,
+            backend: Arc::new(crate::process::backend::InProcessBackend),
         })
         .invoke_handler(tauri::generate_handler![
             pty_write,
@@ -131,6 +132,7 @@ fn frontend_snake_case_payload_creates_command() {
             db: crate::db::Db::open(dir.path().join("test.db")).unwrap(),
             processes: ProcessManager::new(),
             ipc: IpcPipe::new(tx),
+            backend: Arc::new(crate::process::backend::InProcessBackend),
         })
         .invoke_handler(tauri::generate_handler![commands_create])
         .build(mock_context(noop_assets()))

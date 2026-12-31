@@ -4,3 +4,4 @@ src-tauri/WixTools
 dist
 node_modules
 .DS_Store
+src-tauri/binaries

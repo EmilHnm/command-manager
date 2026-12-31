@@ -424,7 +424,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import {
   Square,
   Columns2,
@@ -453,6 +453,7 @@ import XtermPane from '@/components/terminal/XtermPane.vue';
 import { useKeyCommand, keyLabel } from '@/keybindings/dispatcher';
 import {
   createPanel,
+  createSplit,
   buildPresetTree,
   splitPanelInTree,
   removePanelFromTree,
@@ -481,6 +482,15 @@ import { useFileDrag } from '@/composables/useFileDrag';
 import { useRunTargetPicker } from '@/composables/useRunTargetPicker';
 import { useTerminalProfiles } from '@/composables/useTerminalProfiles';
 import type { FileLocation } from '@/types/files';
+import {
+  serializeLayout,
+  loadSavedLayout,
+  reconcileLayout,
+  scheduleLayoutSave,
+  registerLayoutProvider,
+  flushLayoutNow,
+  type RestoredNode,
+} from '@/composables/terminalLayout';
 
 const emit = defineEmits<{
   (e: 'request-stop-process', commandId: number): void;
@@ -1387,6 +1397,118 @@ const openCommandTab = (
 };
 
 // ----------------------------------------------------
+// Layout persistence + restore after an app restart (PTY host keeps shells)
+// ----------------------------------------------------
+const layoutJson = computed(() =>
+  serializeLayout({
+    windows: windows.value,
+    windowIds: windows.value.map(w => w.id),
+    activeWindowId: activeWindowId.value,
+    tabs: tabsMap.value,
+  })
+);
+let layoutRestoreDone = false;
+
+watch(layoutJson, () => {
+  // Never save before restore finished: it would overwrite a good layout.
+  if (layoutRestoreDone) scheduleLayoutSave(() => layoutJson.value);
+});
+
+let restorePromise: Promise<void> | null = null;
+
+/**
+ * Rebuilds windows/panes/tabs from the saved layout, reattaching to the
+ * terminals that are still alive. No-op without live processes (and in mock
+ * mode) or when tabs were already opened. Safe to call more than once.
+ */
+const restoreLayout = (): Promise<void> => {
+  restorePromise ??= (async () => {
+    try {
+      if (allOpenTabs.value.length > 0) return;
+      const live = await refreshProcesses();
+      if (allOpenTabs.value.length > 0 || live.length === 0) return;
+      const result = reconcileLayout(loadSavedLayout(), live);
+      if (result.windows.length === 0) return;
+      applyRestoredLayout(result);
+    } catch (error) {
+      console.error('[DockHost] Không thể khôi phục bố cục terminal:', error);
+    } finally {
+      layoutRestoreDone = true;
+      registerLayoutProvider(() => layoutJson.value);
+    }
+  })();
+  return restorePromise;
+};
+
+const applyRestoredLayout = (result: ReturnType<typeof reconcileLayout>) => {
+  const newWindows: WorkspaceWindowItem[] = [];
+  const tabs: OpenTabItem[] = [];
+  let seq = 0;
+
+  const build = (node: RestoredNode, panelIdsOut: string[]): TilingNode => {
+    if (node.t === 's') {
+      return createSplit(node.o, build(node.a, panelIdsOut), build(node.b, panelIdsOut), node.r);
+    }
+    const ids: string[] = [];
+    for (const t of node.tabs) {
+      seq += 1;
+      if (t.kind === 'files') {
+        filesTabSeq += 1;
+        tabs.push({
+          id: `files-${Date.now()}-${filesTabSeq}`,
+          commandId: -1_000_000 - filesTabSeq,
+          name: t.name,
+          isManual: false,
+          kind: 'files',
+          filesLocation: t.filesLocation as FileLocation,
+          filesPath: t.filesPath,
+          filesLabel: t.filesLabel,
+          filesAccent: t.filesAccent ?? null,
+        });
+      } else {
+        const commandId = t.commandId as number;
+        if (t.isManual) ipcClient.setTerminalName?.(commandId, t.name);
+        tabs.push({
+          id: `restored-${commandId}-${Date.now()}-${seq}`,
+          commandId,
+          name: t.name,
+          runEventId: t.runEventId,
+          shellKind: t.shellKind,
+          historyLevel: t.historyLevel,
+          isManual: t.isManual ?? false,
+          cwd: t.cwd,
+          hostId: t.hostId,
+        });
+      }
+      ids.push(tabs[tabs.length - 1].id);
+    }
+    const panel = createPanel(ids, ids[Math.min(node.active, ids.length - 1)]);
+    panelIdsOut.push(panel.id);
+    return panel;
+  };
+
+  result.windows.forEach((win, i) => {
+    const ids: string[] = [];
+    const root = build(win.root, ids);
+    newWindows.push({
+      id: i === 0 ? 'win-1' : `win-${Date.now().toString(36)}-${i}`,
+      name: win.name,
+      tilingRoot: root,
+      activePanelId: ids[Math.min(win.activePanel, ids.length - 1)] || ids[0] || '',
+      zoomedPanelId: null,
+      layoutPreset: win.preset,
+    });
+  });
+
+  allOpenTabs.value = tabs;
+  windows.value = newWindows;
+  const active = newWindows[result.activeWindow] || newWindows[0];
+  activeWindowId.value = active.id;
+  const panel = findPanelById(active.tilingRoot, active.activePanelId);
+  activeTabId.value = panel?.activeTabId || '';
+};
+
+// ----------------------------------------------------
 // Terminal Process Control & Modals
 // ----------------------------------------------------
 const handleStopProcess = (commandId: number) => {
@@ -1725,11 +1847,14 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (layoutRestoreDone) flushLayoutNow();
+  registerLayoutProvider(null);
   fileDrag.setTerminalResolver(null);
   if (toastTimer) clearTimeout(toastTimer);
 });
 
 defineExpose({
+  restoreLayout,
   openCommandTab,
   openFilesTab,
   openEmptyTerminal,

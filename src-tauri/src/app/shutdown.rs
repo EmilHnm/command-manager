@@ -59,6 +59,8 @@ pub fn request(app: &AppHandle, force: bool) {
                 );
             },
         );
+        // "Stop everything" also ends the PTY host (no-op without one).
+        app.state::<crate::ipc::pty_host::PtyHostState>().stop_host();
         // Exit directly: window.close() would re-enter CloseRequested and run cleanup twice.
         app.exit(0);
     });

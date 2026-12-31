@@ -9,6 +9,7 @@ pub mod keybindings;
 pub mod os_history;
 pub mod process;
 pub mod pty;
+pub mod pty_host;
 pub mod ssh;
 pub mod template;
 #[cfg(windows)]
@@ -120,11 +121,16 @@ mod desktop {
                         }
                     }
                 });
+                let (backend, host_state) = ipc::pty_host::backend_for(&db, ipc_pipe.clone());
                 app.manage(ipc::AppState {
                     db,
                     processes,
                     ipc: ipc_pipe,
+                    backend,
                 });
+                app.manage(host_state);
+                // Terminals the PTY host kept running while the app was away.
+                ipc::pty_host::adopt_all(app.handle());
                 app.manage(ipc::ssh::SshState::new(app.handle(), &dir));
                 app.manage(ipc::files::FilesState::new(app.handle()));
                 app.manage(ipc::agents::AgentsState::new(app.handle()));
@@ -207,6 +213,8 @@ mod desktop {
                 ipc::commands::keybindings_export,
                 ipc::commands::autostart_os_is_enabled,
                 ipc::commands::autostart_os_set,
+                ipc::pty_host::pty_host_status,
+                ipc::pty_host::app_quit,
                 ipc::commands::clipboard_read_text,
                 ipc::commands::clipboard_write_text,
                 ipc::commands::app_toggle_devtools,

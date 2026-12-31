@@ -2,17 +2,20 @@ use crate::error::Result;
 use crate::pty::backpressure::IpcPipe;
 use crate::pty::osc::{ShellHistoryRecord, ShellTracker};
 use crate::pty::session::{self, PtySession};
+use crate::pty::terminal_io::TerminalIo;
 use portable_pty::ChildKiller;
 use std::sync::Arc;
 
 pub struct Spawned {
     pub pid: u32,
-    pub pty: Arc<PtySession>,
+    pub pty: Arc<dyn TerminalIo>,
     pub shell_kind: String,
     pub history_level: u8,
     /// A handle tied to this exact child. Cleanup must not fall back to a
     /// recycled PID after the child has already exited.
-    pub killer: Box<dyn ChildKiller + Send + Sync>,
+    /// `None` for a backend that cannot hold a child handle (a hosted
+    /// terminal): cleanup then goes through `pty.stop(true)`.
+    pub killer: Option<Box<dyn ChildKiller + Send + Sync>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -59,7 +62,7 @@ pub fn spawn(
         pty: Arc::new(pty),
         shell_kind: "command".into(),
         history_level: 0,
-        killer,
+        killer: Some(killer),
     })
 }
 
@@ -94,7 +97,7 @@ pub fn spawn_argv(
         pty: Arc::new(pty),
         shell_kind: "command".into(),
         history_level: 0,
-        killer,
+        killer: Some(killer),
     })
 }
 
@@ -148,6 +151,6 @@ pub fn spawn_interactive(
         pty: Arc::new(pty),
         shell_kind: metadata.shell_kind.as_str().to_string(),
         history_level: metadata.history_level,
-        killer,
+        killer: Some(killer),
     })
 }

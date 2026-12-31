@@ -451,6 +451,7 @@ let mockSettings: SystemSettings = {
   terminalShell: '',
   ghostTextEnabled: true,
   terminalLoadProfile: true,
+  ptyHostEnabled: false,
   agentsWorktreeDir: '',
 };
 
@@ -1429,6 +1430,25 @@ export const ipcClient = {
     });
   },
 
+  // PTY host (terminals that outlive the UI). Unknown command / failure => inactive.
+  ptyHostStatus: async (): Promise<{ active: boolean }> => {
+    if (!usingNativeIpc()) return { active: false };
+    try {
+      const res = await invokeTauri<{ active?: boolean } | null>('pty_host_status');
+      return { active: res?.active === true };
+    } catch {
+      return { active: false };
+    }
+  },
+
+  quitApp: async (options: { keepTerminals: boolean; restart: boolean }): Promise<void> => {
+    if (!usingNativeIpc()) return;
+    await invokeTauri<void>('app_quit', {
+      keep_terminals: options.keepTerminals,
+      restart: options.restart,
+    });
+  },
+
   // Backup & Restore
   exportBackup: async (destinationPath?: string) => {
     if (!usingNativeIpc()) return invokeTauri<{ path: string; integrityOk: boolean }>('backup_export', { destinationPath });
@@ -1514,6 +1534,7 @@ export const ipcClient = {
       terminalShell: values.get('terminal_shell') || '',
       ghostTextEnabled: values.get('ghost_text_enabled') !== 'false',
       terminalLoadProfile: values.get('terminal_load_profile') !== 'false',
+      ptyHostEnabled: values.get('pty_host_enabled') === 'true',
       agentsWorktreeDir: values.get('agents_worktree_dir') || '',
     };
   },
@@ -1531,6 +1552,7 @@ export const ipcClient = {
       ['terminal_shell', settings.terminalShell],
       ['ghost_text_enabled', String(settings.ghostTextEnabled)],
       ['terminal_load_profile', String(settings.terminalLoadProfile)],
+      ['pty_host_enabled', String(settings.ptyHostEnabled)],
       ['agents_worktree_dir', settings.agentsWorktreeDir.trim()],
     ];
     await Promise.all(values.map(([key, value]) => invokeTauri<void>('settings_set', {
