@@ -6,6 +6,7 @@ pub struct RingBuffer {
     cap: usize,
     start: usize,
     len: usize,
+    total: u64,
 }
 
 impl RingBuffer {
@@ -16,6 +17,7 @@ impl RingBuffer {
             cap,
             start: 0,
             len: 0,
+            total: 0,
         }
     }
 
@@ -32,6 +34,7 @@ impl RingBuffer {
     }
 
     pub fn push(&mut self, mut data: &[u8]) {
+        self.total += data.len() as u64;
         if data.len() > self.cap {
             data = &data[data.len() - self.cap..];
         }
@@ -44,6 +47,30 @@ impl RingBuffer {
             let tail = (self.start + self.len - 1) % self.cap;
             self.buf[tail] = b;
         }
+    }
+
+    /// Bytes ever pushed (the absolute offset of the next byte).
+    pub fn total_pushed(&self) -> u64 {
+        self.total
+    }
+
+    /// Absolute offset of the oldest byte still kept.
+    pub fn oldest_offset(&self) -> u64 {
+        self.total - self.len as u64
+    }
+
+    /// Up to `max` bytes starting `skip` bytes after the oldest kept byte.
+    pub fn read_at(&self, skip: usize, max: usize) -> Vec<u8> {
+        if skip >= self.len {
+            return Vec::new();
+        }
+        let n = max.min(self.len - skip);
+        let first = (self.start + skip) % self.cap;
+        let head = n.min(self.cap - first);
+        let mut out = Vec::with_capacity(n);
+        out.extend_from_slice(&self.buf[first..first + head]);
+        out.extend_from_slice(&self.buf[..n - head]);
+        out
     }
 
     /// Chronological recent output for PTY reattach.
@@ -71,6 +98,17 @@ mod tests {
         assert_eq!(r.snapshot(), b"cdef");
         r.push(b"xyz");
         assert_eq!(r.snapshot(), b"fxyz");
+    }
+
+    #[test]
+    fn counts_total_and_reads_ranges() {
+        let mut r = RingBuffer::new(4);
+        r.push(b"abcdef");
+        assert_eq!(r.total_pushed(), 6);
+        assert_eq!(r.oldest_offset(), 2);
+        assert_eq!(r.read_at(0, 10), b"cdef");
+        assert_eq!(r.read_at(1, 2), b"de");
+        assert_eq!(r.read_at(4, 2), b"");
     }
 
     #[test]

@@ -71,3 +71,7 @@ zbus = "5"
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "process"] }
 tempfile = "3"
+
+[[bin]]
+name = "cm-pty-host"
+path = "src/bin/pty_host.rs"
