@@ -8,8 +8,9 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "tauri:dev": "tauri dev --features desktop",
-    "tauri:build": "node scripts/with-appindicator-pkgconfig.mjs tauri build --features desktop"
+    "build:pty-host": "node scripts/build-pty-host.mjs",
+    "tauri:dev": "node scripts/build-pty-host.mjs && tauri dev --features desktop",
+    "tauri:build": "node scripts/build-pty-host.mjs --release && node scripts/with-appindicator-pkgconfig.mjs tauri build --features desktop --config src-tauri/tauri.sidecar.conf.json"
   },
   "dependencies": {
     "@crabnebula/tauri-plugin-drag": "^2.1.0",

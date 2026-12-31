@@ -4,6 +4,7 @@ version = "1.1.0"
 description = "Desktop command manager (Tauri backend)"
 authors = ["you"]
 edition = "2021"
+default-run = "command-manager"
 
 [lib]
 name = "command_manager_lib"
