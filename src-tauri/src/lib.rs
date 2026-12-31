@@ -125,6 +125,7 @@ mod desktop {
                     db,
                     processes,
                     ipc: ipc_pipe,
+                    backend: std::sync::Arc::new(process::backend::InProcessBackend),
                 });
                 app.manage(ipc::ssh::SshState::new(app.handle(), &dir));
                 app.manage(ipc::files::FilesState::new(app.handle()));
