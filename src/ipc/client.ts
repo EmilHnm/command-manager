@@ -1549,6 +1549,17 @@ export const ipcClient = {
 
   writeClipboardText: async (text: string): Promise<void> => {
     if (!usingNativeIpc()) return navigator.clipboard.writeText(text);
+    // The webview owns a real Wayland/GTK clipboard source that every app can
+    // read. The native plugin (arboard) falls back to X11 on GNOME, which has
+    // no data-control protocol, and the X11→Wayland bridge leaves text that
+    // Chrome cannot paste. Use the plugin only when the webview refuses (it
+    // needs a user gesture).
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // fall through to the native plugin
+    }
     return invokeTauri<void>('clipboard_write_text', { text });
   },
 
