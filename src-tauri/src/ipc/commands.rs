@@ -1433,6 +1433,35 @@ fn command_run_blocking(
     })
 }
 
+/// Stores the commands a shell reports through its integration (OSC 633) in
+/// the history. Shared by terminals started here and terminals adopted from
+/// the PTY host after a restart.
+pub(crate) fn shell_history_sink(
+    app: AppHandle,
+) -> impl FnMut(crate::pty::osc::ShellHistoryRecord) + Send + 'static {
+    move |record| {
+        let state = app.state::<AppState>();
+        let at = clock::now_unix();
+        let record_id = state.db.write(|c| {
+            let id = history::record(
+                c,
+                &record.command_line,
+                &record.shell_kind,
+                record.cwd.as_deref(),
+                "shell",
+                &at,
+            )?;
+            history::finish(c, &id, record.exit_code, &at)?;
+            Ok(id)
+        });
+        if let Ok(id) = record_id {
+            if !id.is_empty() {
+                let _ = app.emit(events::HISTORY_ADDED, serde_json::json!({ "id": id }));
+            }
+        }
+    }
+}
+
 /// Open an interactive shell that is not persisted as a saved command or run
 /// history event. It still uses the same in-memory process manager and PTY
 /// stream as command-backed terminals, so input, resize, reattach, and stop
@@ -1531,30 +1560,7 @@ fn terminal_open_sync(
                 },
             );
         }),
-        Some(Box::new({
-            let app = app.clone();
-            move |record| {
-                let state = app.state::<AppState>();
-                let at = clock::now_unix();
-                let record_id = state.db.write(|c| {
-                    let id = history::record(
-                        c,
-                        &record.command_line,
-                        &record.shell_kind,
-                        record.cwd.as_deref(),
-                        "shell",
-                        &at,
-                    )?;
-                    history::finish(c, &id, record.exit_code, &at)?;
-                    Ok(id)
-                });
-                if let Ok(id) = record_id {
-                    if !id.is_empty() {
-                        let _ = app.emit(events::HISTORY_ADDED, serde_json::json!({ "id": id }));
-                    }
-                }
-            }
-        })),
+        Some(Box::new(shell_history_sink(app.clone()))),
     ) {
         Ok(spawned) => spawned,
         Err(error) => {

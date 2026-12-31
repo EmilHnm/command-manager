@@ -3,6 +3,7 @@ pub mod commands;
 pub mod events;
 pub mod files;
 pub mod keychain;
+pub mod pty_host;
 pub mod ssh;
 
 use crate::db::Db;

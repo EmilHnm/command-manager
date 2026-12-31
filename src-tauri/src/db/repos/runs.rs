@@ -115,6 +115,24 @@ pub fn mark_event_started(conn: &Connection, id: &str, pid: i64) -> Result<bool>
     Ok(changed > 0)
 }
 
+/// `(session_id, command_id, group_id)` of a run event, so a restarted app can
+/// rebuild the process table for terminals that kept running meanwhile.
+pub fn event_owner(
+    conn: &Connection,
+    id: &str,
+) -> Result<Option<(String, String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.session_id, e.command_id, s.group_id
+         FROM run_event e JOIN run_session s ON s.id = e.session_id
+         WHERE e.id = ?1",
+    )?;
+    let mut rows = stmt.query([id])?;
+    match rows.next()? {
+        Some(row) => Ok(Some((row.get(0)?, row.get(1)?, row.get(2)?))),
+        None => Ok(None),
+    }
+}
+
 pub fn mark_event_ended(
     conn: &Connection,
     id: &str,

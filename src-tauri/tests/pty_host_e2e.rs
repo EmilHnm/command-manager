@@ -148,3 +148,46 @@ fn input_reaches_the_shell_and_resize_is_accepted() {
     let out = collect(&mut rx, Duration::from_secs(5), |o| contains(o, "got:hello"));
     assert!(contains(&out, "got:hello"), "got {:?}", String::from_utf8_lossy(&out));
 }
+
+#[test]
+fn the_hosted_backend_plugs_in_where_the_in_process_one_does() {
+    use command_manager_lib::process::backend::{SpawnRequest, TerminalBackend};
+    use command_manager_lib::process::hosted::HostedBackend;
+
+    let host = start_host();
+    let client = HostClient::connect(&host.path).unwrap();
+    let (pipe, mut rx) = pipe();
+    client.set_output(pipe.clone());
+    let backend = HostedBackend::new(client.clone());
+
+    let (exit_tx, exit_rx) = mpsc::channel();
+    let spawned = backend
+        .spawn(
+            SpawnRequest {
+                kind: argv("read x; echo back:$x; exit 7"),
+                cols: 80,
+                rows: 24,
+                buffer_bytes: 1 << 16,
+                run_event_id: "terminal:zz".into(),
+            },
+            pipe,
+            Box::new(move |code| {
+                let _ = exit_tx.send(code);
+            }),
+            None,
+        )
+        .unwrap();
+    assert!(spawned.pid > 0, "the host reports the child's pid");
+    assert!(spawned.killer.is_none(), "the host owns the child");
+    assert!(spawned.pty.is_remote(), "stop goes through the terminal, not a pid");
+
+    spawned.pty.write(b"hi\r").unwrap();
+    let out = collect(&mut rx, Duration::from_secs(5), |o| contains(o, "back:hi"));
+    assert!(contains(&out, "back:hi"), "got {:?}", String::from_utf8_lossy(&out));
+    assert_eq!(exit_rx.recv_timeout(Duration::from_secs(5)).unwrap(), Some(7));
+
+    // The ids the app derives are stored with the terminal.
+    let listed = client.list().unwrap();
+    let ours = listed.iter().find(|t| t.ids.run_event_id == "terminal:zz").unwrap();
+    assert_eq!(ours.ids.session_id, "terminal-session:zz");
+}
