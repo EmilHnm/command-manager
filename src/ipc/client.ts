@@ -451,6 +451,7 @@ let mockSettings: SystemSettings = {
   terminalShell: '',
   ghostTextEnabled: true,
   terminalLoadProfile: true,
+  ptyHostEnabled: false,
   agentsWorktreeDir: '',
 };
 
@@ -1533,6 +1534,7 @@ export const ipcClient = {
       terminalShell: values.get('terminal_shell') || '',
       ghostTextEnabled: values.get('ghost_text_enabled') !== 'false',
       terminalLoadProfile: values.get('terminal_load_profile') !== 'false',
+      ptyHostEnabled: values.get('pty_host_enabled') === 'true',
       agentsWorktreeDir: values.get('agents_worktree_dir') || '',
     };
   },
@@ -1550,6 +1552,7 @@ export const ipcClient = {
       ['terminal_shell', settings.terminalShell],
       ['ghost_text_enabled', String(settings.ghostTextEnabled)],
       ['terminal_load_profile', String(settings.terminalLoadProfile)],
+      ['pty_host_enabled', String(settings.ptyHostEnabled)],
       ['agents_worktree_dir', settings.agentsWorktreeDir.trim()],
     ];
     await Promise.all(values.map(([key, value]) => invokeTauri<void>('settings_set', {

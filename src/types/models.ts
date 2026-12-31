@@ -125,6 +125,8 @@ export interface SystemSettings {
   terminalShell: string;
   ghostTextEnabled: boolean;
   terminalLoadProfile: boolean;
+  /** Run terminals in the cm-pty-host background process; applied at app startup. */
+  ptyHostEnabled: boolean;
   /** Folder new agent runs keep their worktrees in; empty: app data. */
   agentsWorktreeDir: string;
 }

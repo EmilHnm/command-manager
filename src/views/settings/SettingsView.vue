@@ -356,6 +356,19 @@
           </div>
           <div class="setting-row">
             <div class="row-info">
+              <span class="row-label">Giữ terminal khi cập nhật hoặc khởi động lại ứng dụng</span>
+              <span class="row-desc">Chạy terminal trong một tiến trình nền riêng (cm-pty-host). Khi thoát, bạn có thể chọn giữ terminal đang chạy. Chỉ hỗ trợ Linux/macOS ở bản này; cần khởi động lại ứng dụng để áp dụng.<template v-if="ptyHostChanged"> <strong>Cần khởi động lại ứng dụng.</strong></template></span>
+            </div>
+            <button
+              class="toggle-switch"
+              :class="{ active: settings.ptyHostEnabled }"
+              @click="togglePtyHost"
+            >
+              <span class="toggle-slider" />
+            </button>
+          </div>
+          <div class="setting-row">
+            <div class="row-info">
               <span class="row-label">Hiển thị ghost text</span>
               <span class="row-desc">Gợi ý do Command Manager tạo từ lịch sử dùng chung.</span>
             </div>
@@ -513,8 +526,15 @@ const settings = ref<SystemSettings>({
   terminalShell: '',
   ghostTextEnabled: true,
   terminalLoadProfile: true,
+  ptyHostEnabled: false,
   agentsWorktreeDir: '',
 });
+
+const ptyHostChanged = ref(false);
+const togglePtyHost = () => {
+  settings.value.ptyHostEnabled = !settings.value.ptyHostEnabled;
+  ptyHostChanged.value = true;
+};
 
 const pickWorktreeDir = async () => {
   const picked = await ipcClient.pickFolder();
