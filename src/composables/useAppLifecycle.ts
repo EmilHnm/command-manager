@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { ipcClient } from '@/ipc/client';
+import { flushLayoutNow } from '@/composables/terminalLayout';
 import { IPC_EVENTS, type ShutdownProgressEvent, type SingleInstanceEvent } from '@/ipc/events';
 
 const isShuttingDown = ref(false);
@@ -44,6 +45,7 @@ const quitWithHost = async (options: { keepTerminals: boolean; restart: boolean 
   quitError.value = '';
   try {
       showCloseConfirm.value = false;
+    flushLayoutNow();
     await ipcClient.quitApp(options);
   } catch (error) {
     quitError.value = `Không thể thoát ứng dụng: ${String(error)}`;
