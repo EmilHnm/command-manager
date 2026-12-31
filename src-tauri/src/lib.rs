@@ -9,6 +9,7 @@ pub mod keybindings;
 pub mod os_history;
 pub mod process;
 pub mod pty;
+pub mod pty_host;
 pub mod ssh;
 pub mod template;
 #[cfg(windows)]

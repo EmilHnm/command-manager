@@ -1590,7 +1590,7 @@ async fn a_kept_run_pushes_what_its_pr_lacks() {
     assert_eq!(pending[0].branch, "feat/manual");
     // Task c, squashed into one commit.
     assert_eq!(pending[0].commits, Some(1));
-    let done = s.engine.push_to_pull_requests(&run.id).await.unwrap();
+    let done = s.engine.push_to_pull_requests(&run.id, false).await.unwrap();
     assert_eq!(
         (done.stage.as_str(), done.status.as_str()),
         (stage::DONE, run_status::KEPT)
@@ -1604,7 +1604,7 @@ async fn a_kept_run_pushes_what_its_pr_lacks() {
         Some(0)
     );
     // Nothing new: pushing again is harmless.
-    s.engine.push_to_pull_requests(&run.id).await.unwrap();
+    s.engine.push_to_pull_requests(&run.id, false).await.unwrap();
     let args = std::fs::read_to_string(s.cli_dir.join("gh-args")).unwrap();
     assert!(!args.contains("pr create"), "{args}");
 }
@@ -1676,7 +1676,7 @@ async fn a_pr_branch_behind_its_base_is_rebased_and_pushed_with_a_lease() {
 
     let pending = s.engine.pending_pushes(&run.id).await.unwrap();
     assert!(pending[0].needs_rebase, "{pending:?}");
-    let done = s.engine.push_to_pull_requests(&run.id).await.unwrap();
+    let done = s.engine.push_to_pull_requests(&run.id, false).await.unwrap();
     assert_eq!(done.status, run_status::KEPT);
     // The PR branch is now linear on top of the new base, with the work.
     let tip = git::commit_of(&remote, "feat/manual").await.unwrap();
@@ -2058,7 +2058,7 @@ async fn worktrees_are_reused_and_set_up_once_pushes_included() {
     let integration = slot.with_file_name("_integration");
     std::fs::write(integration.join("package.json"), "{}\n").unwrap();
     git::commit_all(&integration, "deps").await.unwrap();
-    s.engine.push_to_pull_requests(&run.id).await.unwrap();
+    s.engine.push_to_pull_requests(&run.id, false).await.unwrap();
     assert_eq!(lines(), "slot-1\n_integration\n_integration\n");
 }
 
@@ -2408,7 +2408,7 @@ async fn a_runs_commits_are_squashed_into_one_and_the_pr_rewritten_with_a_lease(
     // The PR had the two commits: pushed over them, with a lease.
     let pending = s.engine.pending_pushes(&run.id).await.unwrap();
     assert_eq!(pending[0].commits, Some(1));
-    s.engine.push_to_pull_requests(&run.id).await.unwrap();
+    s.engine.push_to_pull_requests(&run.id, false).await.unwrap();
     let pushed = git::git(&remote, &["log", "--format=%s", "feat/x"])
         .await
         .unwrap();
