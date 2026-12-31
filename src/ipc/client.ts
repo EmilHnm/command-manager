@@ -1429,6 +1429,25 @@ export const ipcClient = {
     });
   },
 
+  // PTY host (terminals that outlive the UI). Unknown command / failure => inactive.
+  ptyHostStatus: async (): Promise<{ active: boolean }> => {
+    if (!usingNativeIpc()) return { active: false };
+    try {
+      const res = await invokeTauri<{ active?: boolean } | null>('pty_host_status');
+      return { active: res?.active === true };
+    } catch {
+      return { active: false };
+    }
+  },
+
+  quitApp: async (options: { keepTerminals: boolean; restart: boolean }): Promise<void> => {
+    if (!usingNativeIpc()) return;
+    await invokeTauri<void>('app_quit', {
+      keep_terminals: options.keepTerminals,
+      restart: options.restart,
+    });
+  },
+
   // Backup & Restore
   exportBackup: async (destinationPath?: string) => {
     if (!usingNativeIpc()) return invokeTauri<{ path: string; integrityOk: boolean }>('backup_export', { destinationPath });

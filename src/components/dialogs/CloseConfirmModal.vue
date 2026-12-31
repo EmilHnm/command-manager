@@ -70,6 +70,8 @@
         </div>
       </div>
 
+      <p v-if="error" class="quit-error" role="alert">{{ error }}</p>
+
       <!-- Footer Actions -->
       <div class="modal-footer">
         <button class="btn btn-ghost" :disabled="loading" @click="!loading && $emit('cancel')">
@@ -87,13 +89,33 @@
         </button>
 
         <button
+          v-if="hostActive && runningList.length > 0"
+          class="btn btn-secondary"
+          :disabled="loading"
+          title="Thoát ứng dụng nhưng giữ các terminal tiếp tục chạy nền; mở lại sẽ kết nối lại"
+          @click="!loading && $emit('keep-terminals')"
+        >
+          <span>Thoát, giữ terminal</span>
+        </button>
+
+        <button
+          v-if="hostActive && runningList.length > 0"
+          class="btn btn-secondary"
+          :disabled="loading"
+          title="Giữ terminal chạy nền, cập nhật ứng dụng rồi khởi động lại"
+          @click="!loading && $emit('restart-keep')"
+        >
+          <span>Cập nhật và khởi động lại</span>
+        </button>
+
+        <button
           class="btn btn-danger exit-action-btn"
           :disabled="loading"
           @click="!loading && $emit('confirm')"
         >
           <LoaderCircle v-if="loading" :size="14" class="spin" />
           <LogOut v-else :size="14" />
-          <span>{{ loading ? loadingText : (runningList.length > 0 ? 'Dừng & Thoát' : 'Thoát Ứng Dụng') }}</span>
+          <span>{{ loading ? loadingText : (runningList.length > 0 ? (hostActive ? 'Thoát và dừng hết' : 'Dừng & Thoát') : 'Thoát Ứng Dụng') }}</span>
         </button>
       </div>
     </div>
@@ -111,9 +133,13 @@ const props = withDefaults(
     activeProcesses?: Map<number, ActiveProcessInfo>;
     loading?: boolean;
     loadingText?: string;
+    hostActive?: boolean;
+    error?: string;
   }>(),
   {
     loading: false,
+    hostActive: false,
+    error: '',
     loadingText: 'Đang thoát...',
   }
 );
@@ -122,6 +148,8 @@ const emit = defineEmits<{
   (e: 'confirm'): void;
   (e: 'cancel'): void;
   (e: 'hide-tray'): void;
+  (e: 'keep-terminals'): void;
+  (e: 'restart-keep'): void;
 }>();
 
 const runningList = computed(() => {
@@ -162,6 +190,12 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.quit-error {
+  margin: 0 20px 12px;
+  color: var(--danger, #f87171);
+  font-size: 12px;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -390,6 +424,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
   border-top: 1px solid var(--border-subtle);
   background-color: #00000026;

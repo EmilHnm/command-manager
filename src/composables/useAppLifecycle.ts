@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import type { UnlistenFn } from '@tauri-apps/api/event';
+import { ipcClient } from '@/ipc/client';
 import { IPC_EVENTS, type ShutdownProgressEvent, type SingleInstanceEvent } from '@/ipc/events';
 
 const isShuttingDown = ref(false);
@@ -9,6 +10,8 @@ const shutdownTimeout = ref(8);
 const shutdownPhase = ref<'stopping' | 'forcing'>('stopping');
 const shutdownError = ref('');
 const showSingleInstanceAlert = ref(false);
+const ptyHostActive = ref(false);
+const quitError = ref('');
 let progressListener: Promise<UnlistenFn> | undefined;
 let closeRequestListener: Promise<UnlistenFn> | undefined;
 let singleInstanceListener: Promise<UnlistenFn> | undefined;
@@ -17,7 +20,13 @@ const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in 
 
 const requestClose = () => {
   if (isShuttingDown.value) return;
+  quitError.value = '';
+  // Extra quit options are only offered when the PTY host is active.
+  ptyHostActive.value = false;
   showCloseConfirm.value = true;
+  void ipcClient.ptyHostStatus()
+    .then((status) => { ptyHostActive.value = status.active; })
+    .catch(() => { ptyHostActive.value = false; });
 };
 
 const cancelClose = () => {
@@ -28,6 +37,24 @@ const confirmClose = () => {
   showCloseConfirm.value = false;
   void requestShutdown(false);
 };
+
+const quitWithHost = async (options: { keepTerminals: boolean; restart: boolean }) => {
+  if (requestPending || !isTauri()) return;
+  requestPending = true;
+  quitError.value = '';
+  try {
+      showCloseConfirm.value = false;
+    await ipcClient.quitApp(options);
+  } catch (error) {
+    quitError.value = `Không thể thoát ứng dụng: ${String(error)}`;
+    showCloseConfirm.value = true;
+  } finally {
+    requestPending = false;
+  }
+};
+
+const confirmKeepTerminals = () => quitWithHost({ keepTerminals: true, restart: false });
+const confirmRestartKeepTerminals = () => quitWithHost({ keepTerminals: true, restart: true });
 
 const initLifecycleListener = async () => {
   if (!isTauri()) return;
@@ -108,6 +135,10 @@ export function useAppLifecycle() {
     shutdownPhase,
     shutdownError,
     showSingleInstanceAlert,
+    ptyHostActive,
+    quitError,
+    confirmKeepTerminals,
+    confirmRestartKeepTerminals,
     requestClose,
     cancelClose,
     confirmClose,
